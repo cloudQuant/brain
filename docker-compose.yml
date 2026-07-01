@@ -1,0 +1,65 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-braindaily}
+      MYSQL_USER: ${MYSQL_USER:-braindaily}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-braindaily}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-braindaily-root}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$${MYSQL_USER} -p$${MYSQL_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mongodb:
+    image: mongo:8.0
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      BRAINDAILY_ENVIRONMENT: ${BRAINDAILY_ENVIRONMENT:-development}
+      BRAINDAILY_JWT_SECRET: ${BRAINDAILY_JWT_SECRET:-change-me-for-local-dev}
+      BRAINDAILY_MYSQL_URL: ${BRAINDAILY_MYSQL_URL:-mysql+pymysql://braindaily:braindaily@mysql:3306/braindaily}
+      BRAINDAILY_MONGODB_URL: ${BRAINDAILY_MONGODB_URL:-mongodb://mongodb:27017}
+      BRAINDAILY_MONGODB_DATABASE: ${BRAINDAILY_MONGODB_DATABASE:-braindaily}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command:
+      [
+        "sh",
+        "-c",
+        "python -m alembic -c alembic.ini upgrade head && python -m scripts.seed_mysql && python -m scripts.init_mongo && uvicorn app.main:app --host 0.0.0.0 --port 8000",
+      ]
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:5173"
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+
+volumes:
+  mysql-data:
+  mongo-data:

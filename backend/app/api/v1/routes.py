@@ -1,0 +1,383 @@
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+from fastapi import APIRouter, Depends, Header, Request, status
+from pydantic import BaseModel, Field
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.domains.tasks.catalog import CORE_TASKS, TaskMetadata
+from app.domains.training.models import DailyPlan, SessionRecord, TrialRecord
+from app.domains.training.policies import DailyPlanPolicy
+from app.infrastructure.memory.repositories import InMemoryStore, UserRecord
+
+
+router = APIRouter()
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+    display_name: str = ""
+    birth_year: int | None = Field(default=None, ge=1900, le=2026)
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class SessionCreateRequest(BaseModel):
+    daily_plan_id: str
+
+
+class TaskRunCreateRequest(BaseModel):
+    task_slug: str
+    task_version: str
+
+
+class TrialIn(BaseModel):
+    trial_index: int = Field(ge=1)
+    stimulus: dict[str, object]
+    response: dict[str, object]
+    correct: bool
+    reaction_ms: int | None = Field(default=None, ge=100, le=30_000)
+
+
+class TrialBatchRequest(BaseModel):
+    trials: list[TrialIn] = Field(min_length=1, max_length=500)
+
+
+class BaselineAssessmentRequest(BaseModel):
+    domains: list[str] = Field(default_factory=list)
+    self_report: dict[str, object] = Field(default_factory=dict)
+
+
+def data(payload: object, status_code: int = 200) -> dict[str, object]:
+    return {"data": payload}
+
+
+def store_from(request: Request) -> InMemoryStore:
+    return request.app.state.store
+
+
+def current_user(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> UserRecord:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise AppError(
+            code="not_authenticated",
+            message="Authentication required",
+            status_code=401,
+        )
+    token = authorization.removeprefix("Bearer ").strip()
+    user_id = decode_access_token(token, get_settings())
+    user = store_from(request).get_user(user_id)
+    if not user:
+        raise AppError(
+            code="not_authenticated",
+            message="Authentication required",
+            status_code=401,
+        )
+    return user
+
+
+def task_to_data(task: TaskMetadata) -> dict[str, object]:
+    return {
+        "slug": task.slug,
+        "name": task.name,
+        "version": task.version,
+        "domain": task.domain,
+        "status": task.status,
+        "default_minutes": task.default_minutes,
+        "input_modes": list(task.input_modes),
+        "accessibility": task.accessibility,
+        "scoring_version": task.scoring_version,
+        "telemetry_schema": task.telemetry_schema,
+        "description": task.description,
+    }
+
+
+def plan_to_data(plan: DailyPlan) -> dict[str, object]:
+    return {
+        "id": plan.id,
+        "user_id": plan.user_id,
+        "plan_date": plan.plan_date.isoformat(),
+        "status": plan.status,
+        "estimated_minutes": plan.estimated_minutes,
+        "items": [
+            {
+                "id": item.id,
+                "sequence": item.sequence,
+                "task_slug": item.task_slug,
+                "task_version": item.task_version,
+                "domain": item.domain,
+                "estimated_minutes": item.estimated_minutes,
+                "config": item.config,
+            }
+            for item in plan.items
+        ],
+    }
+
+
+def user_to_data(user: UserRecord) -> dict[str, object]:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "birth_year": user.birth_year,
+        "preferences": user.preferences,
+        "status": user.status,
+        "created_at": user.created_at.isoformat(),
+    }
+
+
+def session_to_data(session: SessionRecord) -> dict[str, object]:
+    return {
+        "id": session.id,
+        "daily_plan_id": session.daily_plan_id,
+        "status": session.status,
+        "started_at": session.started_at.isoformat(),
+        "completed_at": session.completed_at.isoformat() if session.completed_at else None,
+        "task_runs": [
+            {
+                "id": run.id,
+                "task_slug": run.task_slug,
+                "task_version": run.task_version,
+                "started_at": run.started_at.isoformat(),
+                "trial_count": len(run.trials),
+            }
+            for run in session.task_runs
+        ],
+    }
+
+
+def completed_session_summary(session: SessionRecord) -> dict[str, object]:
+    trials = session.all_trials()
+    correct = sum(1 for trial in trials if trial.correct)
+    accuracy = round(correct / len(trials), 4) if trials else 0.0
+    return {
+        **session_to_data(session),
+        "trial_count": len(trials),
+        "accuracy": accuracy,
+    }
+
+
+@router.get("/health")
+def health() -> dict[str, object]:
+    return data(
+        {
+            "service": "braindaily-api",
+            "status": "ok",
+            "checked_at": datetime.now(UTC).isoformat(),
+        }
+    )
+
+
+@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(request: Request, payload: RegisterRequest) -> dict[str, object]:
+    if "@" not in payload.email:
+        raise AppError(
+            code="validation_error",
+            message="Email address is invalid",
+            status_code=422,
+            details=[{"field": "email", "message": "Invalid email"}],
+        )
+    try:
+        user = store_from(request).create_user(
+            email=payload.email,
+            password_hash=hash_password(payload.password),
+            display_name=payload.display_name,
+            birth_year=payload.birth_year,
+        )
+    except ValueError as exc:
+        raise AppError(
+            code="email_taken",
+            message="Email is already registered",
+            status_code=409,
+        ) from exc
+
+    token = create_access_token(user_id=user.id, settings=get_settings())
+    return data({"user": user_to_data(user), "access_token": token, "token_type": "bearer"})
+
+
+@router.post("/auth/login")
+def login(request: Request, payload: LoginRequest) -> dict[str, object]:
+    user = store_from(request).get_user_by_email(payload.email)
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise AppError(
+            code="invalid_credentials",
+            message="Email or password is incorrect",
+            status_code=401,
+        )
+    token = create_access_token(user_id=user.id, settings=get_settings())
+    return data({"user": user_to_data(user), "access_token": token, "token_type": "bearer"})
+
+
+@router.post("/auth/refresh")
+def refresh(request: Request, authorization: str | None = Header(default=None)) -> dict[str, object]:
+    user = current_user(request, authorization)
+    token = create_access_token(user_id=user.id, settings=get_settings())
+    return data({"access_token": token, "token_type": "bearer"})
+
+
+@router.get("/me")
+def me(user: UserRecord = Depends(current_user)) -> dict[str, object]:
+    return data(user_to_data(user))
+
+
+@router.post("/baseline-assessments", status_code=status.HTTP_201_CREATED)
+def create_baseline_assessment(
+    payload: BaselineAssessmentRequest,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    return data(
+        {
+            "id": f"baseline_{user.id}",
+            "user_id": user.id,
+            "status": "recorded",
+            "domains": payload.domains,
+            "disclaimer": "这不是医疗诊断，仅用于个性化起始难度。",
+        }
+    )
+
+
+@router.get("/tasks")
+def list_tasks(user: UserRecord = Depends(current_user)) -> dict[str, object]:
+    _ = user
+    return data([task_to_data(task) for task in CORE_TASKS])
+
+
+@router.get("/daily-plans/today")
+def today_plan(request: Request, user: UserRecord = Depends(current_user)) -> dict[str, object]:
+    store = store_from(request)
+    today = date.today()
+    plan = store.get_daily_plan(user_id=user.id, plan_date=today)
+    if not plan:
+        plan = DailyPlanPolicy().generate(
+            user_id=user.id,
+            plan_date=today,
+            task_catalog=CORE_TASKS,
+            recent_domain_scores={},
+            light_mode=False,
+        )
+        store.save_daily_plan(plan)
+    return data(plan_to_data(plan))
+
+
+@router.post("/sessions", status_code=status.HTTP_201_CREATED)
+def create_session(
+    request: Request,
+    payload: SessionCreateRequest,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    plan = store.get_daily_plan_by_id(payload.daily_plan_id)
+    if not plan or plan.user_id != user.id:
+        raise AppError(
+            code="daily_plan_not_found",
+            message="Daily plan not found",
+            status_code=404,
+        )
+    session = store.create_session(user_id=user.id, daily_plan_id=payload.daily_plan_id)
+    return data(session_to_data(session))
+
+
+@router.post("/sessions/{session_id}/task-runs", status_code=status.HTTP_201_CREATED)
+def create_task_run(
+    request: Request,
+    session_id: str,
+    payload: TaskRunCreateRequest,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    session = store.get_session(session_id=session_id, user_id=user.id)
+    if not session:
+        raise AppError(code="session_not_found", message="Session not found", status_code=404)
+    task = next((item for item in CORE_TASKS if item.slug == payload.task_slug), None)
+    if not task:
+        raise AppError(code="task_not_found", message="Task not found", status_code=404)
+    task_run = store.add_task_run(
+        session=session,
+        task_slug=payload.task_slug,
+        task_version=payload.task_version,
+    )
+    return data(
+        {
+            "id": task_run.id,
+            "task_slug": task_run.task_slug,
+            "task_version": task_run.task_version,
+            "started_at": task_run.started_at.isoformat(),
+        }
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/task-runs/{task_run_id}/trials:batch",
+    status_code=status.HTTP_201_CREATED,
+)
+def add_trial_batch(
+    request: Request,
+    session_id: str,
+    task_run_id: str,
+    payload: TrialBatchRequest,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    session = store.get_session(session_id=session_id, user_id=user.id)
+    if not session:
+        raise AppError(code="session_not_found", message="Session not found", status_code=404)
+    trials = [
+        TrialRecord(
+            trial_index=item.trial_index,
+            stimulus=item.stimulus,
+            response=item.response,
+            correct=item.correct,
+            reaction_ms=item.reaction_ms,
+        )
+        for item in payload.trials
+    ]
+    accepted = store.add_trials(session=session, task_run_id=task_run_id, trials=trials)
+    if accepted == 0:
+        raise AppError(code="task_run_not_found", message="Task run not found", status_code=404)
+    return data({"accepted": accepted})
+
+
+@router.post("/sessions/{session_id}/complete")
+def complete_session(
+    request: Request,
+    session_id: str,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    session = store.get_session(session_id=session_id, user_id=user.id)
+    if not session:
+        raise AppError(code="session_not_found", message="Session not found", status_code=404)
+    store.complete_session(session)
+    return data(completed_session_summary(session))
+
+
+@router.get("/progress/summary")
+def progress_summary(request: Request, user: UserRecord = Depends(current_user)) -> dict[str, object]:
+    sessions = store_from(request).completed_sessions_for_user(user.id)
+    trials = [trial for session in sessions for trial in session.all_trials()]
+    correct = sum(1 for trial in trials if trial.correct)
+    accuracy = round(correct / len(trials), 4) if trials else None
+    score = 50 if accuracy is None else round(50 + (accuracy * 30) + min(len(sessions), 20), 1)
+    return data(
+        {
+            "user_id": user.id,
+            "completed_sessions": len(sessions),
+            "trial_count": len(trials),
+            "overall_accuracy": accuracy,
+            "domains": [],
+            "brain_health_lite": {
+                "score": score,
+                "trend": "insufficient_data" if len(sessions) < 3 else "stable",
+                "disclaimer": "仅用于个人趋势跟踪，不用于诊断、治疗或疾病风险判断。",
+            },
+        }
+    )

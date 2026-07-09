@@ -135,6 +135,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new ApiError("network_error", "无法连接到服务，请稍后重试。", 0, { cause });
   }
 
+  if (response.status === 204) {
+    return null as T;
+  }
+
   const text = await response.text();
   const parsed = text ? (JSON.parse(text) as Envelope<T> | ErrorEnvelope) : null;
 
@@ -203,4 +207,12 @@ export const api = {
     ),
 
   progress: () => get<ProgressSummaryDto>("/progress/summary"),
+
+  exportData: () => post<Record<string, unknown>>("/data/export"),
+
+  deleteAccount: () =>
+    request<null>("/me", {
+      method: "DELETE",
+      body: JSON.stringify({ confirm: "DELETE" }),
+    }),
 };

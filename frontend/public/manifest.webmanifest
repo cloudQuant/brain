@@ -1,0 +1,20 @@
+{
+  "name": "BrainDaily",
+  "short_name": "BrainDaily",
+  "description": "每天 10-15 分钟的大脑锻炼习惯，支持个人脑健康趋势跟踪。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f7f4",
+  "theme_color": "#176b5c",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
-import { ApiError } from "../../shared/api";
+import { api, ApiError } from "../../shared/api";
 import { useAuthStore } from "../../shared/useAuthStore";
 import { useTrainingStore } from "../../shared/useTrainingStore";
 
@@ -13,6 +13,7 @@ const email = ref("");
 const password = ref("");
 const displayName = ref("");
 const errorMsg = ref<string | null>(null);
+const notice = ref<string | null>(null);
 const submitting = ref(false);
 
 function onToggle(storeSetter: (value: boolean) => void, event: Event) {
@@ -41,6 +42,38 @@ async function submit() {
 
 function logout() {
   auth.logout();
+}
+
+async function exportData() {
+  notice.value = null;
+  errorMsg.value = null;
+  try {
+    const payload = await api.exportData();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "braindaily-export.json";
+    link.click();
+    URL.revokeObjectURL(url);
+    notice.value = "数据导出已开始。";
+  } catch (exc) {
+    errorMsg.value = exc instanceof Error ? exc.message : "导出失败，请重试。";
+  }
+}
+
+async function deleteAccount() {
+  if (!window.confirm("确定删除账号？此操作不可恢复，将清除你的云端训练数据。")) {
+    return;
+  }
+  try {
+    await api.deleteAccount();
+    auth.logout();
+    store.resetAll();
+    notice.value = "账号已删除。";
+  } catch (exc) {
+    errorMsg.value = exc instanceof Error ? exc.message : "删除失败，请重试。";
+  }
 }
 </script>
 
@@ -99,6 +132,30 @@ function logout() {
         <p>已登录：<strong data-testid="auth-user-email">{{ auth.user?.email }}</strong></p>
         <button class="secondary-action" type="button" data-testid="auth-logout" @click="logout">
           退出登录
+        </button>
+      </div>
+    </section>
+
+    <section v-if="auth.isAuthenticated" class="settings-panel" data-testid="privacy-panel">
+      <h2>数据与隐私</h2>
+      <p v-if="notice" class="auth-hint" data-testid="privacy-notice" aria-live="polite">{{ notice }}</p>
+      <p v-if="errorMsg" class="schulte-feedback" data-testid="auth-error" aria-live="polite">{{ errorMsg }}</p>
+      <div class="toggle-row">
+        <span>
+          <strong>导出我的数据</strong>
+          <small>下载你的训练汇总（JSON），可离线保存。</small>
+        </span>
+        <button class="secondary-action" data-testid="export-data" type="button" @click="exportData">
+          导出
+        </button>
+      </div>
+      <div class="toggle-row">
+        <span>
+          <strong>删除账号</strong>
+          <small>永久删除账号与云端训练数据，不可恢复。</small>
+        </span>
+        <button class="secondary-action danger" data-testid="delete-account" type="button" @click="deleteAccount">
+          删除账号
         </button>
       </div>
     </section>

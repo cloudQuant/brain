@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, Depends, Header, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
 
 from app.core.config import get_settings
@@ -63,6 +63,14 @@ class TrialBatchRequest(BaseModel):
 class BaselineAssessmentRequest(BaseModel):
     domains: list[str] = Field(default_factory=list)
     self_report: dict[str, object] = Field(default_factory=dict)
+
+
+class DeleteAccountRequest(BaseModel):
+    confirm: str
+
+
+class ConsentGrantRequest(BaseModel):
+    viewer_email: EmailStr
 
 
 def data(payload: object, status_code: int = 200) -> dict[str, object]:
@@ -469,3 +477,82 @@ def progress_summary(request: Request, user: UserRecord = Depends(current_user))
             },
         }
     )
+
+
+@router.post("/data/export")
+def export_data(request: Request, user: UserRecord = Depends(current_user)) -> dict[str, object]:
+    store = store_from(request)
+    export = store.create_export(user.id)
+    store.write_audit(
+        user_id=user.id, action="export_data", resource_type="user", resource_id=user.id
+    )
+    return data(export)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(
+    request: Request,
+    payload: DeleteAccountRequest,
+    user: UserRecord = Depends(current_user),
+) -> Response:
+    if payload.confirm != "DELETE":
+        raise AppError(
+            code="validation_error",
+            message="Confirmation must be the string 'DELETE'",
+            status_code=422,
+            details=[{"field": "confirm", "message": "must equal 'DELETE'"}],
+        )
+    store = store_from(request)
+    store.write_audit(
+        user_id=user.id, action="delete_account", resource_type="user", resource_id=user.id
+    )
+    store.delete_user(user.id)
+    return Response(status_code=204)
+
+
+@router.post("/consent-grants", status_code=status.HTTP_201_CREATED)
+def grant_consent(
+    request: Request,
+    payload: ConsentGrantRequest,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    viewer = store.get_user_by_email(payload.viewer_email)
+    if not viewer:
+        raise AppError(code="viewer_not_found", message="Viewer account not found", status_code=404)
+    grant_id = store.grant_consent(user_id=user.id, viewer_user_id=viewer.id)
+    store.write_audit(
+        user_id=user.id, action="grant_consent", resource_type="consent_grant", resource_id=viewer.id
+    )
+    return data({"grant_id": grant_id, "viewer_user_id": viewer.id})
+
+
+@router.delete("/consent-grants/{viewer_user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_consent(
+    request: Request,
+    viewer_user_id: str,
+    user: UserRecord = Depends(current_user),
+) -> Response:
+    store = store_from(request)
+    store.revoke_consent(user_id=user.id, viewer_user_id=viewer_user_id)
+    store.write_audit(
+        user_id=user.id, action="revoke_consent", resource_type="consent_grant", resource_id=viewer_user_id
+    )
+    return Response(status_code=204)
+
+
+@router.get("/family/summary/{user_id}")
+def family_summary(
+    request: Request,
+    user_id: str,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    store = store_from(request)
+    # The authenticated viewer must hold an active consent grant from the target.
+    if not store.has_consent(user_id=user_id, viewer_user_id=user.id):
+        raise AppError(
+            code="forbidden",
+            message="You are not authorized to view this summary",
+            status_code=403,
+        )
+    return data(store.family_monthly_summary(user_id))

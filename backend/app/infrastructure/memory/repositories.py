@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from app.domains.training.errors import SessionNotActive, TrialIndexConflict
 from app.domains.training.models import DailyPlan, SessionRecord, TaskRunRecord, TrialRecord, new_id
+from app.domains.training.scoring import build_export, build_family_summary
 from app.domains.users.models import UserRecord
 
 
@@ -23,6 +24,8 @@ class InMemoryStore:
     daily_plans: dict[tuple[str, date], DailyPlan] = field(default_factory=dict)
     sessions: dict[str, SessionRecord] = field(default_factory=dict)
     difficulty_levels: dict[tuple[str, str], int] = field(default_factory=dict)
+    consent_grants: set[tuple[str, str]] = field(default_factory=set)
+    audit_logs: list[dict[str, object]] = field(default_factory=list)
 
     def create_user(
         self,
@@ -159,3 +162,45 @@ class InMemoryStore:
 
     def get_difficulty_level(self, *, user_id: str, task_slug: str, default: int = 2) -> int:
         return self.difficulty_levels.get((user_id, task_slug), default)
+
+    def delete_user(self, user_id: str) -> None:
+        self.users_by_id.pop(user_id, None)
+        self.user_ids_by_email = {email: uid for email, uid in self.user_ids_by_email.items() if uid != user_id}
+        self.daily_plans = {key: plan for key, plan in self.daily_plans.items() if key[0] != user_id}
+        self.sessions = {sid: s for sid, s in self.sessions.items() if s.user_id != user_id}
+        self.difficulty_levels = {(u, t): lvl for (u, t), lvl in self.difficulty_levels.items() if u != user_id}
+        self.consent_grants = {(u, v) for (u, v) in self.consent_grants if u != user_id and v != user_id}
+
+    def create_export(self, user_id: str) -> dict[str, object]:
+        return build_export(self.get_user(user_id), self.completed_sessions_for_user(user_id))
+
+    def grant_consent(self, *, user_id: str, viewer_user_id: str) -> str:
+        self.consent_grants.add((user_id, viewer_user_id))
+        return f"consent_{user_id}_{viewer_user_id}"
+
+    def revoke_consent(self, *, user_id: str, viewer_user_id: str) -> None:
+        self.consent_grants.discard((user_id, viewer_user_id))
+
+    def has_consent(self, *, user_id: str, viewer_user_id: str) -> bool:
+        return (user_id, viewer_user_id) in self.consent_grants
+
+    def family_monthly_summary(self, user_id: str) -> dict[str, object]:
+        return build_family_summary(user_id, self.completed_sessions_for_user(user_id))
+
+    def write_audit(
+        self,
+        *,
+        user_id: str | None,
+        action: str,
+        resource_type: str,
+        resource_id: str | None,
+    ) -> None:
+        self.audit_logs.append(
+            {
+                "user_id": user_id,
+                "action": action,
+                "resource_type": resource_type,
+                "resource_id": resource_id,
+                "created_at": datetime.now(UTC).isoformat(),
+            }
+        )

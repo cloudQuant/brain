@@ -5,6 +5,7 @@ from statistics import median as _median
 
 from app.domains.tasks.catalog import TaskMetadata
 from app.domains.training.models import SessionRecord, TaskRunRecord, TrialRecord
+from app.domains.users.models import UserRecord
 
 
 def domain_for_slug(task_slug: str, catalog: tuple[TaskMetadata, ...]) -> str | None:
@@ -73,6 +74,58 @@ def consecutive_low_scores_for_task(
         else:
             break
     return count
+
+
+def accuracy_of(trials: list[TrialRecord]) -> float:
+    if not trials:
+        return 0.0
+    return round(sum(1 for trial in trials if trial.correct) / len(trials), 4)
+
+
+def build_export(user: UserRecord | None, sessions: list[SessionRecord]) -> dict[str, object]:
+    """Assemble a user's portable data export (FR-21). No medical conclusions."""
+    return {
+        "user": {
+            "email": user.email if user else None,
+            "display_name": user.display_name if user else None,
+        },
+        "completed_sessions": len(sessions),
+        "sessions": [
+            {
+                "id": session.id,
+                "started_at": session.started_at.isoformat(),
+                "completed_at": session.completed_at.isoformat() if session.completed_at else None,
+                "task_runs": [
+                    {
+                        "task_slug": run.task_slug,
+                        "trial_count": len(run.trials),
+                        "accuracy": accuracy_of(run.trials),
+                    }
+                    for run in session.task_runs
+                ],
+            }
+            for session in sessions
+        ],
+        "disclaimer": "仅用于个人趋势跟踪，不用于诊断、治疗或疾病风险判断。",
+    }
+
+
+def build_family_summary(user_id: str, sessions: list[SessionRecord]) -> dict[str, object]:
+    """Non-medical monthly aggregate for a family viewer (FR-19, NFR-11).
+
+    Never includes raw trials - only counts and an accuracy aggregate.
+    """
+    trials = [trial for session in sessions for trial in session.all_trials()]
+    correct = sum(1 for trial in trials if trial.correct)
+    accuracy = round(correct / len(trials), 4) if trials else None
+    return {
+        "user_id": user_id,
+        "completed_sessions": len(sessions),
+        "total_trials": len(trials),
+        "overall_accuracy": accuracy,
+        "trend": "insufficient_data" if len(sessions) < 3 else "stable",
+        "disclaimer": "仅显示坚持情况与个人趋势，不提供疾病风险或临床结论。",
+    }
 
 
 def domain_trend_rows(

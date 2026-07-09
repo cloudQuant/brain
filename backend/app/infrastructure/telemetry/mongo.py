@@ -39,6 +39,9 @@ class MongoTelemetry(Telemetry):
         docs = self._sessions.find({"user_id": user_id, "status": "completed"})
         return [self._from_doc(doc) for doc in docs]
 
+    def delete_sessions_for_user(self, user_id: str) -> None:
+        self._sessions.delete_many({"user_id": user_id})
+
     @staticmethod
     def _to_doc(session: SessionRecord) -> dict[str, object]:
         return {

@@ -113,6 +113,39 @@ class PersistentStore:
             user_id=user_id, task_slug=task_slug, default=default
         )
 
+    def delete_user(self, user_id: str) -> None:
+        # Delete telemetry first, then relational (cascades the rest). AD-3: no
+        # cross-DB transaction; a repair job would reconcile stragglers.
+        self._telemetry.delete_sessions_for_user(user_id)
+        self._relational.delete_user(user_id)
+
+    def create_export(self, user_id: str) -> dict[str, object]:
+        from app.domains.training.scoring import build_export
+
+        return build_export(
+            self._relational.get_user(user_id),
+            self._telemetry.completed_sessions_for_user(user_id),
+        )
+
+    def grant_consent(self, *, user_id: str, viewer_user_id: str) -> str:
+        return self._relational.grant_consent(user_id=user_id, viewer_user_id=viewer_user_id)
+
+    def revoke_consent(self, *, user_id: str, viewer_user_id: str) -> None:
+        self._relational.revoke_consent(user_id=user_id, viewer_user_id=viewer_user_id)
+
+    def has_consent(self, *, user_id: str, viewer_user_id: str) -> bool:
+        return self._relational.has_consent(user_id=user_id, viewer_user_id=viewer_user_id)
+
+    def family_monthly_summary(self, user_id: str) -> dict[str, object]:
+        from app.domains.training.scoring import build_family_summary
+
+        return build_family_summary(user_id, self._telemetry.completed_sessions_for_user(user_id))
+
+    def write_audit(self, *, user_id, action, resource_type, resource_id) -> None:
+        self._relational.write_audit(
+            user_id=user_id, action=action, resource_type=resource_type, resource_id=resource_id
+        )
+
 
 def create_persistent_store(mysql_url: str, mongo_url: str, mongo_database: str) -> PersistentStore:
     """Production factory: relational MySQL + MongoDB telemetry."""

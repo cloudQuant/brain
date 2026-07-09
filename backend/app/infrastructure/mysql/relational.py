@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.domains.training.models import DailyPlan, DailyPlanItem, new_id
 from app.domains.users.models import UserRecord
 from app.infrastructure.mysql.models import (
+    AuditLog,
     Base,
+    ConsentGrant,
     DailyPlan as DailyPlanModel,
     DailyPlanItem as DailyPlanItemModel,
     DifficultySnapshot,
@@ -252,3 +254,73 @@ class SqlAlchemyRelational:
                 )
             )
             return snapshot.level if snapshot else default
+
+    def delete_user(self, user_id: str) -> None:
+        # The User row cascades (ON DELETE CASCADE) to profile, plans, summaries,
+        # difficulty, consent, family, export jobs; audit logs are anonymized.
+        with self._sessionmaker() as session:
+            session.execute(delete(User).where(User.id == user_id))
+            session.commit()
+
+    def grant_consent(self, *, user_id: str, viewer_user_id: str) -> str:
+        with self._sessionmaker() as session:
+            existing = session.scalar(
+                select(ConsentGrant).where(
+                    ConsentGrant.user_id == user_id,
+                    ConsentGrant.viewer_user_id == viewer_user_id,
+                )
+            )
+            if not existing:
+                session.add(
+                    ConsentGrant(
+                        id=new_id("consent"),
+                        user_id=user_id,
+                        viewer_user_id=viewer_user_id,
+                        scope="monthly_summary",
+                        status="active",
+                    )
+                )
+                session.commit()
+            return f"consent_{user_id}_{viewer_user_id}"
+
+    def revoke_consent(self, *, user_id: str, viewer_user_id: str) -> None:
+        with self._sessionmaker() as session:
+            session.execute(
+                delete(ConsentGrant).where(
+                    ConsentGrant.user_id == user_id,
+                    ConsentGrant.viewer_user_id == viewer_user_id,
+                )
+            )
+            session.commit()
+
+    def has_consent(self, *, user_id: str, viewer_user_id: str) -> bool:
+        with self._sessionmaker() as session:
+            grant = session.scalar(
+                select(ConsentGrant).where(
+                    ConsentGrant.user_id == user_id,
+                    ConsentGrant.viewer_user_id == viewer_user_id,
+                    ConsentGrant.status == "active",
+                )
+            )
+            return grant is not None
+
+    def write_audit(
+        self,
+        *,
+        user_id: str | None,
+        action: str,
+        resource_type: str,
+        resource_id: str | None,
+    ) -> None:
+        with self._sessionmaker() as session:
+            session.add(
+                AuditLog(
+                    id=new_id("audit"),
+                    user_id=user_id,
+                    action=action,
+                    resource_type=resource_type,
+                    resource_id=resource_id,
+                    metadata_json={},
+                )
+            )
+            session.commit()

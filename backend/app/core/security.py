@@ -14,7 +14,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    # Malformed hashes (corrupt data, wrong column) must not leak a 500; treat
+    # as a failed verification so the caller returns a clean 401 (NFR-9).
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
 
 
 def create_access_token(*, user_id: str, settings: Settings) -> str:

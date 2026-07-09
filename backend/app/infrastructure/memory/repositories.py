@@ -4,27 +4,25 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
+from app.domains.training.errors import SessionNotActive, TrialIndexConflict
 from app.domains.training.models import DailyPlan, SessionRecord, TaskRunRecord, TrialRecord, new_id
-
-
-@dataclass
-class UserRecord:
-    id: str
-    email: str
-    password_hash: str
-    display_name: str
-    birth_year: int | None
-    preferences: dict[str, object]
-    status: str
-    created_at: datetime
+from app.domains.users.models import UserRecord
 
 
 @dataclass
 class InMemoryStore:
+    """In-memory Store implementation for unit tests and dev without a DB.
+
+    Enforces session lifecycle invariants (FR-6): a non-active session cannot
+    receive task runs or trials, completion is idempotent, and trial indices
+    are unique per run - closing the score-grinding loophole.
+    """
+
     users_by_id: dict[str, UserRecord] = field(default_factory=dict)
     user_ids_by_email: dict[str, str] = field(default_factory=dict)
     daily_plans: dict[tuple[str, date], DailyPlan] = field(default_factory=dict)
     sessions: dict[str, SessionRecord] = field(default_factory=dict)
+    difficulty_levels: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def create_user(
         self,
@@ -102,6 +100,8 @@ class InMemoryStore:
         task_slug: str,
         task_version: str,
     ) -> TaskRunRecord:
+        if session.status != "active":
+            raise SessionNotActive(session.id, session.status)
         run = TaskRunRecord(
             id=new_id("task_run"),
             task_slug=task_slug,
@@ -118,13 +118,23 @@ class InMemoryStore:
         task_run_id: str,
         trials: list[TrialRecord],
     ) -> int:
-        for task_run in session.task_runs:
-            if task_run.id == task_run_id:
-                task_run.trials.extend(trials)
-                return len(trials)
-        return 0
+        if session.status != "active":
+            raise SessionNotActive(session.id, session.status)
+        task_run = next((run for run in session.task_runs if run.id == task_run_id), None)
+        if not task_run:
+            return 0
+        existing_indices = {trial.trial_index for trial in task_run.trials}
+        for trial in trials:
+            if trial.trial_index in existing_indices:
+                raise TrialIndexConflict(task_run_id, trial.trial_index)
+            existing_indices.add(trial.trial_index)
+        task_run.trials.extend(trials)
+        return len(trials)
 
     def complete_session(self, session: SessionRecord) -> SessionRecord:
+        # Idempotent: completing an already-completed session is a no-op (FR-6).
+        if session.status == "completed":
+            return session
         session.status = "completed"
         session.completed_at = datetime.now(UTC)
         return session
@@ -135,3 +145,17 @@ class InMemoryStore:
             for session in self.sessions.values()
             if session.user_id == user_id and session.status == "completed"
         ]
+
+    def save_difficulty_snapshot(
+        self,
+        *,
+        user_id: str,
+        task_slug: str,
+        level: int,
+        policy_version: str,
+    ) -> None:
+        _ = policy_version
+        self.difficulty_levels[(user_id, task_slug)] = level
+
+    def get_difficulty_level(self, *, user_id: str, task_slug: str, default: int = 2) -> int:
+        return self.difficulty_levels.get((user_id, task_slug), default)

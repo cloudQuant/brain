@@ -3,29 +3,39 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Header, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.domains.tasks.catalog import CORE_TASKS, TaskMetadata
+from app.domains.tasks.validation import validate_trial_schema
+from app.domains.training.errors import SessionNotActive, TaskVersionMismatch, TrialIndexConflict
 from app.domains.training.models import DailyPlan, SessionRecord, TrialRecord
-from app.domains.training.policies import DailyPlanPolicy
-from app.infrastructure.memory.repositories import InMemoryStore, UserRecord
+from app.domains.training.policies import DailyPlanPolicy, DifficultyPolicy
+from app.domains.training.scoring import (
+    consecutive_low_scores_for_task,
+    domain_trend_rows,
+    recent_domain_scores,
+    run_accuracy,
+    run_median_reaction_ms,
+)
+from app.domains.training.store import Store
+from app.domains.users.models import UserRecord
 
 
 router = APIRouter()
 
 
 class RegisterRequest(BaseModel):
-    email: str
+    email: EmailStr
     password: str = Field(min_length=8)
     display_name: str = ""
-    birth_year: int | None = Field(default=None, ge=1900, le=2026)
+    birth_year: int | None = Field(default=None, ge=1900, le=date.today().year)
 
 
 class LoginRequest(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 
@@ -43,7 +53,7 @@ class TrialIn(BaseModel):
     stimulus: dict[str, object]
     response: dict[str, object]
     correct: bool
-    reaction_ms: int | None = Field(default=None, ge=100, le=30_000)
+    reaction_ms: int | None = Field(default=None, ge=0, le=30_000)
 
 
 class TrialBatchRequest(BaseModel):
@@ -59,8 +69,19 @@ def data(payload: object, status_code: int = 200) -> dict[str, object]:
     return {"data": payload}
 
 
-def store_from(request: Request) -> InMemoryStore:
+def store_from(request: Request) -> Store:
     return request.app.state.store
+
+
+def auth_rate_limit(request: Request) -> None:
+    limiter = request.app.state.auth_limiter
+    key = request.client.host if request.client else "unknown"
+    if not limiter.allow(key):
+        raise AppError(
+            code="rate_limited",
+            message="Too many auth attempts, please try again later.",
+            status_code=429,
+        )
 
 
 def current_user(
@@ -166,6 +187,27 @@ def completed_session_summary(session: SessionRecord) -> dict[str, object]:
     }
 
 
+def apply_difficulty_adjustments(store: Store, user_id: str, session: SessionRecord) -> None:
+    """Run the DifficultyPolicy per task and persist the next level (FR-13)."""
+    policy = DifficultyPolicy()
+    history = store.completed_sessions_for_user(user_id)
+    for run in session.task_runs:
+        current_level = store.get_difficulty_level(user_id=user_id, task_slug=run.task_slug)
+        decision = policy.adjust(
+            current_level=current_level,
+            recent_accuracy=run_accuracy(run),
+            median_reaction_ms=run_median_reaction_ms(run) or 0,
+            completion_rate=1.0,
+            consecutive_low_scores=consecutive_low_scores_for_task(history, run.task_slug),
+        )
+        store.save_difficulty_snapshot(
+            user_id=user_id,
+            task_slug=run.task_slug,
+            level=decision.next_level,
+            policy_version=decision.policy_version,
+        )
+
+
 @router.get("/health")
 def health() -> dict[str, object]:
     return data(
@@ -178,14 +220,11 @@ def health() -> dict[str, object]:
 
 
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
-def register(request: Request, payload: RegisterRequest) -> dict[str, object]:
-    if "@" not in payload.email:
-        raise AppError(
-            code="validation_error",
-            message="Email address is invalid",
-            status_code=422,
-            details=[{"field": "email", "message": "Invalid email"}],
-        )
+def register(
+    request: Request,
+    payload: RegisterRequest,
+    _rate_limit: None = Depends(auth_rate_limit),
+) -> dict[str, object]:
     try:
         user = store_from(request).create_user(
             email=payload.email,
@@ -205,7 +244,11 @@ def register(request: Request, payload: RegisterRequest) -> dict[str, object]:
 
 
 @router.post("/auth/login")
-def login(request: Request, payload: LoginRequest) -> dict[str, object]:
+def login(
+    request: Request,
+    payload: LoginRequest,
+    _rate_limit: None = Depends(auth_rate_limit),
+) -> dict[str, object]:
     user = store_from(request).get_user_by_email(payload.email)
     if not user or not verify_password(payload.password, user.password_hash):
         raise AppError(
@@ -257,12 +300,15 @@ def today_plan(request: Request, user: UserRecord = Depends(current_user)) -> di
     today = date.today()
     plan = store.get_daily_plan(user_id=user.id, plan_date=today)
     if not plan:
+        history = store.completed_sessions_for_user(user.id)
+        scores = recent_domain_scores(history, CORE_TASKS)
+        light_mode = bool(user.preferences.get("light_mode", False))
         plan = DailyPlanPolicy().generate(
             user_id=user.id,
             plan_date=today,
             task_catalog=CORE_TASKS,
-            recent_domain_scores={},
-            light_mode=False,
+            recent_domain_scores=scores,
+            light_mode=light_mode,
         )
         store.save_daily_plan(plan)
     return data(plan_to_data(plan))
@@ -300,11 +346,24 @@ def create_task_run(
     task = next((item for item in CORE_TASKS if item.slug == payload.task_slug), None)
     if not task:
         raise AppError(code="task_not_found", message="Task not found", status_code=404)
-    task_run = store.add_task_run(
-        session=session,
-        task_slug=payload.task_slug,
-        task_version=payload.task_version,
-    )
+    if payload.task_version != task.version:
+        raise AppError(
+            code="task_version_mismatch",
+            message=f"Task {task.slug} version mismatch: expected {task.version}",
+            status_code=422,
+        )
+    try:
+        task_run = store.add_task_run(
+            session=session,
+            task_slug=payload.task_slug,
+            task_version=payload.task_version,
+        )
+    except SessionNotActive as exc:
+        raise AppError(
+            code="session_not_active",
+            message="Session is not active and cannot accept new task runs",
+            status_code=409,
+        ) from exc
     return data(
         {
             "id": task_run.id,
@@ -330,6 +389,18 @@ def add_trial_batch(
     session = store.get_session(session_id=session_id, user_id=user.id)
     if not session:
         raise AppError(code="session_not_found", message="Session not found", status_code=404)
+    task_run = next((run for run in session.task_runs if run.id == task_run_id), None)
+    if not task_run:
+        raise AppError(code="task_run_not_found", message="Task run not found", status_code=404)
+    task = next((item for item in CORE_TASKS if item.slug == task_run.task_slug), None)
+    if task:
+        for item in payload.trials:
+            validate_trial_schema(
+                task,
+                stimulus=item.stimulus,
+                response=item.response,
+                reaction_ms=item.reaction_ms,
+            )
     trials = [
         TrialRecord(
             trial_index=item.trial_index,
@@ -340,7 +411,20 @@ def add_trial_batch(
         )
         for item in payload.trials
     ]
-    accepted = store.add_trials(session=session, task_run_id=task_run_id, trials=trials)
+    try:
+        accepted = store.add_trials(session=session, task_run_id=task_run_id, trials=trials)
+    except TrialIndexConflict as exc:
+        raise AppError(
+            code="trial_index_conflict",
+            message=f"trial_index {exc.trial_index} already exists for this task run",
+            status_code=409,
+        ) from exc
+    except SessionNotActive as exc:
+        raise AppError(
+            code="session_not_active",
+            message="Session is not active and cannot accept new trials",
+            status_code=409,
+        ) from exc
     if accepted == 0:
         raise AppError(code="task_run_not_found", message="Task run not found", status_code=404)
     return data({"accepted": accepted})
@@ -356,13 +440,17 @@ def complete_session(
     session = store.get_session(session_id=session_id, user_id=user.id)
     if not session:
         raise AppError(code="session_not_found", message="Session not found", status_code=404)
+    already_completed = session.status == "completed"
     store.complete_session(session)
+    if not already_completed:
+        apply_difficulty_adjustments(store, user.id, session)
     return data(completed_session_summary(session))
 
 
 @router.get("/progress/summary")
 def progress_summary(request: Request, user: UserRecord = Depends(current_user)) -> dict[str, object]:
-    sessions = store_from(request).completed_sessions_for_user(user.id)
+    store = store_from(request)
+    sessions = store.completed_sessions_for_user(user.id)
     trials = [trial for session in sessions for trial in session.all_trials()]
     correct = sum(1 for trial in trials if trial.correct)
     accuracy = round(correct / len(trials), 4) if trials else None
@@ -373,7 +461,7 @@ def progress_summary(request: Request, user: UserRecord = Depends(current_user))
             "completed_sessions": len(sessions),
             "trial_count": len(trials),
             "overall_accuracy": accuracy,
-            "domains": [],
+            "domains": domain_trend_rows(sessions, CORE_TASKS),
             "brain_health_lite": {
                 "score": score,
                 "trend": "insufficient_data" if len(sessions) < 3 else "stable",

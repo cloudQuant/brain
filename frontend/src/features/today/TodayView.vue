@@ -1,15 +1,59 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 
 import { domainLabels } from "../../shared/domainLabels";
+import { useApiSession } from "../../shared/useApiSession";
+import { useAuthStore } from "../../shared/useAuthStore";
 import { useTrainingStore } from "../../shared/useTrainingStore";
 import { taskBySlug } from "../../task-runtime/registry";
+import type { CognitiveDomain } from "../../task-runtime/types";
 
 const emit = defineEmits<{ start: [] }>();
+const auth = useAuthStore();
 const store = useTrainingStore();
+const apiSession = useApiSession();
 
+const useApi = computed(() => auth.isAuthenticated);
+
+interface PlanCard {
+  id: string;
+  taskSlug: string;
+  domain: CognitiveDomain | string;
+  estimatedMinutes: number;
+}
+
+const cards = computed<PlanCard[]>(() => {
+  if (useApi.value) {
+    return (apiSession.plan.value?.items ?? []).map((item) => ({
+      id: item.id,
+      taskSlug: item.task_slug,
+      domain: item.domain,
+      estimatedMinutes: item.estimated_minutes,
+    }));
+  }
+  return store.plan.items.map((item) => ({
+    id: item.id,
+    taskSlug: item.taskSlug,
+    domain: item.domain,
+    estimatedMinutes: item.estimatedMinutes,
+  }));
+});
+
+const estimatedMinutes = computed(() =>
+  useApi.value ? apiSession.plan.value?.estimated_minutes ?? 0 : store.plan.estimatedMinutes,
+);
 const statusText = computed(() =>
   store.plan.status === "completed" ? "今天已完成" : `剩余 ${store.remainingMinutes} 分钟`,
+);
+
+watch(
+  () => auth.isAuthenticated,
+  (authenticated) => {
+    if (authenticated) {
+      void apiSession.loadPlan();
+    }
+  },
+  { immediate: true },
 );
 </script>
 
@@ -27,7 +71,7 @@ const statusText = computed(() =>
 
     <section class="summary-band" data-testid="today-summary" aria-label="今日概览">
       <div>
-        <span class="metric-value">{{ store.plan.estimatedMinutes }}</span>
+        <span class="metric-value">{{ estimatedMinutes }}</span>
         <span class="metric-label">分钟计划</span>
       </div>
       <div>
@@ -35,19 +79,19 @@ const statusText = computed(() =>
         <span class="metric-label">{{ statusText }}</span>
       </div>
       <div>
-        <span class="metric-value">{{ store.plan.items.length }}</span>
+        <span class="metric-value">{{ cards.length }}</span>
         <span class="metric-label">训练任务</span>
       </div>
     </section>
 
     <section class="task-grid" aria-label="今日任务">
-      <article v-for="item in store.plan.items" :key="item.id" class="task-card" data-testid="task-card">
+      <article v-for="card in cards" :key="card.id" class="task-card" data-testid="task-card">
         <div class="task-card-header">
-          <span class="domain-chip">{{ domainLabels[item.domain] }}</span>
-          <span class="task-minutes">{{ item.estimatedMinutes }} 分钟</span>
+          <span class="domain-chip">{{ domainLabels[card.domain as keyof typeof domainLabels] ?? card.domain }}</span>
+          <span class="task-minutes">{{ card.estimatedMinutes }} 分钟</span>
         </div>
-        <h2>{{ taskBySlug(item.taskSlug)?.name }}</h2>
-        <p>{{ taskBySlug(item.taskSlug)?.description }}</p>
+        <h2>{{ taskBySlug(card.taskSlug)?.name }}</h2>
+        <p>{{ taskBySlug(card.taskSlug)?.description }}</p>
       </article>
     </section>
 

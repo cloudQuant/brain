@@ -1,10 +1,46 @@
 <script setup lang="ts">
+import { ref } from "vue";
+
+import { ApiError } from "../../shared/api";
+import { useAuthStore } from "../../shared/useAuthStore";
 import { useTrainingStore } from "../../shared/useTrainingStore";
 
+const auth = useAuthStore();
 const store = useTrainingStore();
+
+const mode = ref<"login" | "register">("login");
+const email = ref("");
+const password = ref("");
+const displayName = ref("");
+const errorMsg = ref<string | null>(null);
+const submitting = ref(false);
 
 function onToggle(storeSetter: (value: boolean) => void, event: Event) {
   storeSetter((event.target as HTMLInputElement).checked);
+}
+
+async function submit() {
+  errorMsg.value = null;
+  submitting.value = true;
+  try {
+    if (mode.value === "login") {
+      await auth.login(email.value, password.value);
+    } else {
+      await auth.register(email.value, password.value, displayName.value);
+    }
+    email.value = "";
+    password.value = "";
+    displayName.value = "";
+  } catch (exc) {
+    errorMsg.value =
+      exc instanceof ApiError ? exc.message : exc instanceof Error ? exc.message : "操作失败，请重试。";
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function logout() {
+  auth.logout();
 }
 </script>
 
@@ -16,6 +52,56 @@ function onToggle(storeSetter: (value: boolean) => void, event: Event) {
         <h1>设置</h1>
       </div>
     </header>
+
+    <section class="settings-panel" data-testid="account-panel">
+      <div v-if="!auth.isAuthenticated" class="auth-form">
+        <div class="auth-mode" role="tablist" aria-label="登录或注册">
+          <button
+            type="button"
+            :class="{ active: mode === 'login' }"
+            :aria-selected="mode === 'login'"
+            @click="mode = 'login'"
+          >
+            登录
+          </button>
+          <button
+            type="button"
+            :class="{ active: mode === 'register' }"
+            :aria-selected="mode === 'register'"
+            @click="mode = 'register'"
+          >
+            注册
+          </button>
+        </div>
+        <form @submit.prevent="submit">
+          <label>
+            邮箱
+            <input v-model="email" type="email" required data-testid="auth-email" autocomplete="email" />
+          </label>
+          <label>
+            密码（至少 8 位）
+            <input v-model="password" type="password" required minlength="8" data-testid="auth-password" autocomplete="current-password" />
+          </label>
+          <label v-if="mode === 'register'">
+            显示名
+            <input v-model="displayName" type="text" data-testid="auth-display-name" />
+          </label>
+          <p v-if="errorMsg" class="schulte-feedback" data-testid="auth-error" aria-live="polite">
+            {{ errorMsg }}
+          </p>
+          <button class="primary-action" type="submit" :disabled="submitting" data-testid="auth-submit">
+            {{ mode === "login" ? "登录" : "注册并登录" }}
+          </button>
+        </form>
+        <p class="auth-hint">登录后训练数据会同步到云端并可跨设备查看；不登录则使用本机数据。</p>
+      </div>
+      <div v-else class="auth-form">
+        <p>已登录：<strong data-testid="auth-user-email">{{ auth.user?.email }}</strong></p>
+        <button class="secondary-action" type="button" data-testid="auth-logout" @click="logout">
+          退出登录
+        </button>
+      </div>
+    </section>
 
     <section class="settings-panel">
       <label class="toggle-row">

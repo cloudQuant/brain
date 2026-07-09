@@ -29,32 +29,45 @@ export class BrainDailyPage {
   /** Complete whatever task is currently mounted, exercising real controls. */
   async completeCurrentTask() {
     await expect(this.trainingPanel).toBeVisible();
+    const before = (await this.page.getByTestId("session-progress").textContent()) ?? "";
 
     const placeholder = this.page.getByTestId("placeholder-complete");
     if (await placeholder.isVisible()) {
       await placeholder.click();
-      return;
+    } else {
+      const stroopEnd = this.page.getByTestId("stroop-end-early");
+      if (await stroopEnd.isVisible()) {
+        // Record one real Stroop trial (monotonic-clock reaction time).
+        await this.page.getByTestId(/^stroop-response-/).first().click();
+        await expect(this.page.getByTestId("task-score")).toBeVisible();
+        await stroopEnd.click();
+      } else {
+        const schulteEnd = this.page.getByTestId("schulte-end-early");
+        if (await schulteEnd.isVisible()) {
+          await this.page.getByTestId("schulte-cell-1").click();
+          await expect(this.page.getByTestId("task-score")).toBeVisible();
+          await schulteEnd.click();
+        } else {
+          throw new Error("no completable task control found on the training panel");
+        }
+      }
     }
 
-    const stroopEnd = this.page.getByTestId("stroop-end-early");
-    if (await stroopEnd.isVisible()) {
-      // Record one real Stroop trial (monotonic-clock reaction time).
-      await this.page.getByTestId(/^stroop-response-/).first().click();
-      await expect(this.page.getByTestId("task-score")).toBeVisible();
-      await stroopEnd.click();
-      return;
-    }
-
-    const schulteEnd = this.page.getByTestId("schulte-end-early");
-    if (await schulteEnd.isVisible()) {
-      // Click the first correct Schulte cell to record a real trial.
-      await this.page.getByTestId("schulte-cell-1").click();
-      await expect(this.page.getByTestId("task-score")).toBeVisible();
-      await schulteEnd.click();
-      return;
-    }
-
-    throw new Error("no completable task control found on the training panel");
+    // The API path advances asynchronously after submitting trials; wait for the
+    // plan to advance (progress changes) or the session to complete before
+    // returning, so the next iteration never re-targets the same task.
+    await expect
+      .poll(
+        async () => {
+          if (await this.sessionComplete.isVisible()) {
+            return true;
+          }
+          const now = (await this.page.getByTestId("session-progress").textContent()) ?? "";
+          return now !== before;
+        },
+        { timeout: 10_000, intervals: [200, 500, 1000] },
+      )
+      .toBe(true);
   }
 
   async completeAllTasks() {

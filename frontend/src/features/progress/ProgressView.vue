@@ -1,24 +1,60 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 
 import { domainLabels } from "../../shared/domainLabels";
+import { useApiSession } from "../../shared/useApiSession";
+import { useAuthStore } from "../../shared/useAuthStore";
 import { useTrainingStore } from "../../shared/useTrainingStore";
 import type { CognitiveDomain } from "../../task-runtime/types";
 
+const auth = useAuthStore();
 const store = useTrainingStore();
+const apiSession = useApiSession();
 
-// Provisional index from completion signals only. Real per-domain performance
-// trends arrive with telemetry in a later iteration (FR-14); this is clearly a
-// personal-progress proxy, never a medical score.
-const liteScore = computed(() => 50 + store.completedSessions * 3 + store.progressPercent * 0.2);
+const useApi = computed(() => auth.isAuthenticated);
 
-const trends = computed(() =>
-  (Object.keys(domainLabels) as CognitiveDomain[]).map((domain) => ({
+// Local provisional index (guest). The API path uses the backend score (FR-14).
+const localLiteScore = computed(() => 50 + store.completedSessions * 3 + store.progressPercent * 0.2);
+
+const liteScore = computed(() =>
+  useApi.value ? apiSession.progress.value?.brain_health_lite.score ?? 0 : Math.round(localLiteScore.value),
+);
+const completedSessions = computed(() =>
+  useApi.value ? apiSession.progress.value?.completed_sessions ?? 0 : store.completedSessions,
+);
+const disclaimer = computed(() =>
+  useApi.value
+    ? apiSession.progress.value?.brain_health_lite.disclaimer
+    : "仅用于个人趋势跟踪，不显示疾病风险、智商或临床结论。",
+);
+
+const trends = computed(() => {
+  if (useApi.value && apiSession.progress.value) {
+    return apiSession.progress.value.domains.map((row) => ({
+      domain: row.domain,
+      label: domainLabels[row.domain as CognitiveDomain] ?? row.domain,
+      hasData: row.accuracy !== null && row.trial_count > 0,
+      value: Math.round((row.accuracy ?? 0) * 100),
+      detail: `${row.trial_count} 试次`,
+    }));
+  }
+  return (Object.keys(domainLabels) as CognitiveDomain[]).map((domain) => ({
     domain,
     label: domainLabels[domain],
     hasData: store.completedSessions > 0,
     value: store.progressPercent,
-  })),
+    detail: "",
+  }));
+});
+
+watch(
+  () => auth.isAuthenticated,
+  (authenticated) => {
+    if (authenticated) {
+      void apiSession.loadProgress();
+    }
+  },
+  { immediate: true },
 );
 </script>
 
@@ -33,11 +69,11 @@ const trends = computed(() =>
 
     <section class="summary-band">
       <div>
-        <span class="metric-value">{{ Math.round(liteScore) }}</span>
+        <span class="metric-value">{{ liteScore }}</span>
         <span class="metric-label">个人趋势指数</span>
       </div>
       <div>
-        <span class="metric-value">{{ store.completedSessions }}</span>
+        <span class="metric-value">{{ completedSessions }}</span>
         <span class="metric-label">完成会话</span>
       </div>
       <div>
@@ -55,16 +91,13 @@ const trends = computed(() =>
           :value="trend.value"
           :aria-labelledby="`trend-label-${trend.domain}`"
         />
-        <span
-          v-else
-          class="trend-empty"
-          :data-testid="`trend-empty-${trend.domain}`"
-        >
+        <span v-else class="trend-empty" :data-testid="`trend-empty-${trend.domain}`">
           数据不足
         </span>
+        <small v-if="trend.detail" class="trend-detail">{{ trend.detail }}</small>
       </div>
     </section>
 
-    <p class="disclaimer">仅用于个人趋势跟踪，不显示疾病风险、智商或临床结论。</p>
+    <p class="disclaimer">{{ disclaimer }}</p>
   </section>
 </template>

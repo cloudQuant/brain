@@ -7,7 +7,9 @@ export default defineConfig({
     port: 5173,
   },
   test: {
-    environment: "node",
+    environment: "jsdom",
     globals: true,
+    setupFiles: ["./tests/unit-setup.ts"],
+    include: ["src/**/*.test.ts"],
   },
 });

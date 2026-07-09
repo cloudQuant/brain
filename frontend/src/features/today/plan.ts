@@ -1,3 +1,4 @@
+import { todayDate } from "../../shared/persistence";
 import { taskRegistry } from "../../task-runtime/registry";
 import type { DailyPlan, DailyPlanItem, TaskMetadata } from "../../task-runtime/types";
 
@@ -11,8 +12,8 @@ export function buildLocalDailyPlan(options: BuildDailyPlanOptions): DailyPlan {
   const estimatedMinutes = items.reduce((total, item) => total + item.estimatedMinutes, 0);
 
   return {
-    id: `local-plan-${new Date().toISOString().slice(0, 10)}`,
-    planDate: new Date().toISOString().slice(0, 10),
+    id: `local-plan-${todayDate()}`,
+    planDate: todayDate(),
     status: "ready",
     estimatedMinutes,
     items,

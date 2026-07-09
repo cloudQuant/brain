@@ -20,10 +20,12 @@ const statusText = computed(() =>
         <p class="eyebrow">每日 10-15 分钟</p>
         <h1>今日训练</h1>
       </div>
-      <button class="primary-action" type="button" @click="emit('start')">开始训练</button>
+      <button class="primary-action" data-testid="start-training" type="button" @click="emit('start')">
+        开始训练
+      </button>
     </header>
 
-    <section class="summary-band" aria-label="今日概览">
+    <section class="summary-band" data-testid="today-summary" aria-label="今日概览">
       <div>
         <span class="metric-value">{{ store.plan.estimatedMinutes }}</span>
         <span class="metric-label">分钟计划</span>
@@ -39,7 +41,7 @@ const statusText = computed(() =>
     </section>
 
     <section class="task-grid" aria-label="今日任务">
-      <article v-for="item in store.plan.items" :key="item.id" class="task-card">
+      <article v-for="item in store.plan.items" :key="item.id" class="task-card" data-testid="task-card">
         <div class="task-card-header">
           <span class="domain-chip">{{ domainLabels[item.domain] }}</span>
           <span class="task-minutes">{{ item.estimatedMinutes }} 分钟</span>

@@ -1,10 +1,25 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { domainLabels } from "../../shared/domainLabels";
 import { useTrainingStore } from "../../shared/useTrainingStore";
+import type { CognitiveDomain } from "../../task-runtime/types";
 
 const store = useTrainingStore();
+
+// Provisional index from completion signals only. Real per-domain performance
+// trends arrive with telemetry in a later iteration (FR-14); this is clearly a
+// personal-progress proxy, never a medical score.
 const liteScore = computed(() => 50 + store.completedSessions * 3 + store.progressPercent * 0.2);
+
+const trends = computed(() =>
+  (Object.keys(domainLabels) as CognitiveDomain[]).map((domain) => ({
+    domain,
+    label: domainLabels[domain],
+    hasData: store.completedSessions > 0,
+    value: store.progressPercent,
+  })),
+);
 </script>
 
 <template>
@@ -32,21 +47,21 @@ const liteScore = computed(() => 50 + store.completedSessions * 3 + store.progre
     </section>
 
     <section class="trend-list" aria-label="趋势状态">
-      <div class="trend-row">
-        <span>工作记忆</span>
-        <progress max="100" :value="Math.max(20, store.progressPercent)" />
-      </div>
-      <div class="trend-row">
-        <span>注意控制</span>
-        <progress max="100" :value="Math.max(25, store.progressPercent)" />
-      </div>
-      <div class="trend-row">
-        <span>处理速度</span>
-        <progress max="100" :value="Math.max(18, store.progressPercent)" />
-      </div>
-      <div class="trend-row">
-        <span>延迟回忆</span>
-        <progress max="100" :value="Math.max(15, store.progressPercent)" />
+      <div v-for="trend in trends" :key="trend.domain" class="trend-row">
+        <span :id="`trend-label-${trend.domain}`">{{ trend.label }}</span>
+        <progress
+          v-if="trend.hasData"
+          max="100"
+          :value="trend.value"
+          :aria-labelledby="`trend-label-${trend.domain}`"
+        />
+        <span
+          v-else
+          class="trend-empty"
+          :data-testid="`trend-empty-${trend.domain}`"
+        >
+          数据不足
+        </span>
       </div>
     </section>
 

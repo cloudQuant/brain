@@ -2,12 +2,13 @@
 import { ref } from "vue";
 
 import { useTrainingStore } from "./shared/useTrainingStore";
+import FamilyView from "./features/family/FamilyView.vue";
 import ProgressView from "./features/progress/ProgressView.vue";
 import SessionView from "./features/session/SessionView.vue";
 import SettingsView from "./features/settings/SettingsView.vue";
 import TodayView from "./features/today/TodayView.vue";
 
-type TabId = "today" | "session" | "progress" | "settings";
+type TabId = "today" | "session" | "progress" | "family" | "settings";
 
 const activeTab = ref<TabId>("today");
 const store = useTrainingStore();
@@ -16,6 +17,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
   { id: "today", label: "今日" },
   { id: "session", label: "训练" },
   { id: "progress", label: "趋势" },
+  { id: "family", label: "家庭" },
   { id: "settings", label: "设置" },
 ];
 </script>
@@ -49,6 +51,7 @@ const tabs: Array<{ id: TabId; label: string }> = [
       <TodayView v-if="activeTab === 'today'" @start="activeTab = 'session'" />
       <SessionView v-else-if="activeTab === 'session'" />
       <ProgressView v-else-if="activeTab === 'progress'" />
+      <FamilyView v-else-if="activeTab === 'family'" />
       <SettingsView v-else />
     </main>
   </div>

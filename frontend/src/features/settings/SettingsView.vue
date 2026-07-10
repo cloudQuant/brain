@@ -42,6 +42,12 @@ async function submit() {
 
 function logout() {
   auth.logout();
+  mode.value = "login";
+  email.value = "";
+  password.value = "";
+  displayName.value = "";
+  errorMsg.value = null;
+  notice.value = null;
 }
 
 async function exportData() {

@@ -355,7 +355,7 @@ progress {
   }
 
   .nav-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   }
 
   .nav-tab {
@@ -609,6 +609,25 @@ progress {
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+.grant-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grant-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f4f6f2;
 }
 
 /* Honor the user's reduced-motion preference (FR-2) and the OS setting. */

@@ -184,6 +184,26 @@ class InMemoryStore:
     def has_consent(self, *, user_id: str, viewer_user_id: str) -> bool:
         return (user_id, viewer_user_id) in self.consent_grants
 
+    def list_outgoing_grants(self, user_id: str) -> list[dict[str, object]]:
+        result: list[dict[str, object]] = []
+        for owner_id, viewer_id in self.consent_grants:
+            if owner_id == user_id:
+                viewer = self.get_user(viewer_id)
+                result.append(
+                    {"viewer_user_id": viewer_id, "viewer_email": viewer.email if viewer else None, "status": "active"}
+                )
+        return result
+
+    def list_incoming_grants(self, user_id: str) -> list[dict[str, object]]:
+        result: list[dict[str, object]] = []
+        for owner_id, viewer_id in self.consent_grants:
+            if viewer_id == user_id:
+                owner = self.get_user(owner_id)
+                result.append(
+                    {"user_id": owner_id, "user_email": owner.email if owner else None, "status": "active"}
+                )
+        return result
+
     def family_monthly_summary(self, user_id: str) -> dict[str, object]:
         return build_family_summary(user_id, self.completed_sessions_for_user(user_id))
 

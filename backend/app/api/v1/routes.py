@@ -311,12 +311,17 @@ def today_plan(request: Request, user: UserRecord = Depends(current_user)) -> di
         history = store.completed_sessions_for_user(user.id)
         scores = recent_domain_scores(history, CORE_TASKS)
         light_mode = bool(user.preferences.get("light_mode", False))
+        levels = {
+            task.slug: store.get_difficulty_level(user_id=user.id, task_slug=task.slug)
+            for task in CORE_TASKS
+        }
         plan = DailyPlanPolicy().generate(
             user_id=user.id,
             plan_date=today,
             task_catalog=CORE_TASKS,
             recent_domain_scores=scores,
             light_mode=light_mode,
+            levels=levels,
         )
         store.save_daily_plan(plan)
     return data(plan_to_data(plan))
@@ -539,6 +544,22 @@ def revoke_consent(
         user_id=user.id, action="revoke_consent", resource_type="consent_grant", resource_id=viewer_user_id
     )
     return Response(status_code=204)
+
+
+@router.get("/consent-grants")
+def list_outgoing_grants(
+    request: Request,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    return data(store_from(request).list_outgoing_grants(user.id))
+
+
+@router.get("/consent-grants/incoming")
+def list_incoming_grants(
+    request: Request,
+    user: UserRecord = Depends(current_user),
+) -> dict[str, object]:
+    return data(store_from(request).list_incoming_grants(user.id))
 
 
 @router.get("/family/summary/{user_id}")

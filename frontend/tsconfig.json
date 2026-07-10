@@ -9,8 +9,9 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": ["vitest/globals", "node"]
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker"],
+    "types": ["vitest/globals", "node"],
+    "skipLibCheck": true
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts"]
 }

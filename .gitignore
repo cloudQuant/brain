@@ -228,3 +228,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Backend test artifacts
+backend/test-results/
+backend/.benchmarks/

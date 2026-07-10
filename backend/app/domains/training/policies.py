@@ -17,6 +17,7 @@ class DailyPlanPolicy:
         task_catalog: tuple[TaskMetadata, ...],
         recent_domain_scores: dict[str, float],
         light_mode: bool,
+        levels: dict[str, int] | None = None,
     ) -> DailyPlan:
         stable_tasks = [task for task in task_catalog if task.status == "stable"]
         ordered = sorted(stable_tasks, key=lambda task: (task.domain, task.slug))
@@ -40,6 +41,9 @@ class DailyPlanPolicy:
             minutes = min(task.default_minutes, 2) if light_mode else task.default_minutes
             if score is not None and score < 0.6:
                 minutes = max(1, minutes - 1)
+            # FR-13: feed the persisted per-task difficulty level back into the
+            # plan config so the adaptive decision actually changes the stimulus.
+            level = (levels.get(task.slug) if levels else None) or 2
             items.append(
                 DailyPlanItem(
                     id=new_id("plan_item"),
@@ -48,7 +52,7 @@ class DailyPlanPolicy:
                     task_version=task.version,
                     domain=task.domain,
                     estimated_minutes=minutes,
-                    config=self._default_config(task, light_mode=light_mode),
+                    config=self._default_config(task, light_mode=light_mode, level=level),
                 )
             )
 
@@ -68,18 +72,21 @@ class DailyPlanPolicy:
             items=items,
         )
 
-    def _default_config(self, task: TaskMetadata, *, light_mode: bool) -> dict[str, object]:
-        level = 1 if light_mode else 2
+    def _default_config(
+        self, task: TaskMetadata, *, light_mode: bool, level: int = 2
+    ) -> dict[str, object]:
+        level = max(1, min(5, level))
         if task.slug == "visual-n-back":
-            return {"n": min(level, 2), "trials": 12 if light_mode else 20}
+            return {"n": min(level, 3), "trials": 12 if light_mode else 20}
         if task.slug == "stroop":
-            return {"trials": 16 if light_mode else 24, "color_blind_mode": True}
+            base_trials = 12 if light_mode else 16
+            return {"trials": base_trials + (level - 2) * 2, "color_blind_mode": True}
         if task.slug == "schulte-table":
-            return {"grid_size": 3 if light_mode else 4}
+            return {"grid_size": max(3, min(5, 2 + level))}
         if task.slug == "visual-search":
-            return {"display_ms": 900 if light_mode else 700, "distractors": 4}
+            return {"display_ms": max(400, 900 - (level - 2) * 100), "distractors": 4}
         if task.slug == "delayed-recall":
-            return {"items": 5 if light_mode else 7, "delay_minutes": 3}
+            return {"items": min(9, 5 + (level - 1)), "delay_minutes": 3}
         return {"level": level}
 
 

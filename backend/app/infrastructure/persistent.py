@@ -136,6 +136,12 @@ class PersistentStore:
     def has_consent(self, *, user_id: str, viewer_user_id: str) -> bool:
         return self._relational.has_consent(user_id=user_id, viewer_user_id=viewer_user_id)
 
+    def list_outgoing_grants(self, user_id: str) -> list[dict[str, object]]:
+        return self._relational.list_outgoing_grants(user_id)
+
+    def list_incoming_grants(self, user_id: str) -> list[dict[str, object]]:
+        return self._relational.list_incoming_grants(user_id)
+
     def family_monthly_summary(self, user_id: str) -> dict[str, object]:
         from app.domains.training.scoring import build_family_summary
 

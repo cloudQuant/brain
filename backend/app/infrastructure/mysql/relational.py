@@ -304,6 +304,44 @@ class SqlAlchemyRelational:
             )
             return grant is not None
 
+    def list_outgoing_grants(self, user_id: str) -> list[dict[str, object]]:
+        with self._sessionmaker() as session:
+            grants = session.scalars(
+                select(ConsentGrant).where(
+                    ConsentGrant.user_id == user_id, ConsentGrant.status == "active"
+                )
+            ).all()
+            result: list[dict[str, object]] = []
+            for grant in grants:
+                viewer = session.get(User, grant.viewer_user_id)
+                result.append(
+                    {
+                        "viewer_user_id": grant.viewer_user_id,
+                        "viewer_email": viewer.email if viewer else None,
+                        "status": grant.status,
+                    }
+                )
+            return result
+
+    def list_incoming_grants(self, user_id: str) -> list[dict[str, object]]:
+        with self._sessionmaker() as session:
+            grants = session.scalars(
+                select(ConsentGrant).where(
+                    ConsentGrant.viewer_user_id == user_id, ConsentGrant.status == "active"
+                )
+            ).all()
+            result: list[dict[str, object]] = []
+            for grant in grants:
+                owner = session.get(User, grant.user_id)
+                result.append(
+                    {
+                        "user_id": grant.user_id,
+                        "user_email": owner.email if owner else None,
+                        "status": grant.status,
+                    }
+                )
+            return result
+
     def write_audit(
         self,
         *,

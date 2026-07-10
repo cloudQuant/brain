@@ -137,3 +137,26 @@ def test_consent_can_be_revoked() -> None:
         f"/api/v1/family/summary/{owner['user']['id']}", headers=viewer_headers
     )
     assert response.status_code == 403
+
+
+def test_list_outgoing_and_incoming_grants() -> None:
+    client = TestClient(create_app())
+    owner = _register(client, "listowner@example.com")
+    viewer = _register(client, "listviewer@example.com")
+    owner_headers = _headers(owner)
+    viewer_headers = _headers(viewer)
+
+    grant = client.post(
+        "/api/v1/consent-grants",
+        headers=owner_headers,
+        json={"viewer_email": "listviewer@example.com"},
+    )
+    assert grant.status_code == 201
+
+    outgoing = client.get("/api/v1/consent-grants", headers=owner_headers).json()["data"]
+    assert len(outgoing) == 1
+    assert outgoing[0]["viewer_email"] == "listviewer@example.com"
+
+    incoming = client.get("/api/v1/consent-grants/incoming", headers=viewer_headers).json()["data"]
+    assert len(incoming) == 1
+    assert incoming[0]["user_email"] == "listowner@example.com"

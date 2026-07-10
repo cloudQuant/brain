@@ -102,6 +102,27 @@ export interface DomainTrendDto {
   status: string;
 }
 
+export interface OutgoingGrantDto {
+  viewer_user_id: string;
+  viewer_email: string;
+  status: string;
+}
+
+export interface IncomingGrantDto {
+  user_id: string;
+  user_email: string;
+  status: string;
+}
+
+export interface FamilySummaryDto {
+  user_id: string;
+  completed_sessions: number;
+  total_trials: number;
+  overall_accuracy: number | null;
+  trend: string;
+  disclaimer: string;
+}
+
 export interface ProgressSummaryDto {
   user_id: string;
   completed_sessions: number;
@@ -215,4 +236,19 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ confirm: "DELETE" }),
     }),
+
+  grantConsent: (viewerEmail: string) =>
+    post<{ grant_id: string; viewer_user_id: string }>("/consent-grants", {
+      viewer_email: viewerEmail,
+    }),
+
+  revokeConsent: (viewerUserId: string) =>
+    request<null>(`/consent-grants/${viewerUserId}`, { method: "DELETE" }),
+
+  listOutgoingGrants: () => get<OutgoingGrantDto[]>("/consent-grants"),
+
+  listIncomingGrants: () => get<IncomingGrantDto[]>("/consent-grants/incoming"),
+
+  familySummary: (userId: string) =>
+    get<FamilySummaryDto>(`/family/summary/${userId}`),
 };

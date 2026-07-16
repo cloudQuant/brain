@@ -17,7 +17,11 @@ def _headers(user_data: dict[str, object]) -> dict[str, str]:
 
 
 def _complete_a_session(client: TestClient, headers: dict[str, str]) -> None:
-    plan = client.get("/api/v1/daily-plans/today", headers=headers).json()["data"]
+    plan = client.put(
+        "/api/v1/daily-plans/today",
+        headers=headers,
+        json={"selected_task_slugs": ["visual-n-back"]},
+    ).json()["data"]
     session = client.post(
         "/api/v1/sessions", headers=headers, json={"daily_plan_id": plan["id"]}
     ).json()["data"]
@@ -40,6 +44,10 @@ def _complete_a_session(client: TestClient, headers: dict[str, str]) -> None:
                 }
             ]
         },
+    )
+    client.post(
+        f"/api/v1/sessions/{session['id']}/task-runs/{run['id']}/complete",
+        headers=headers,
     )
     client.post(f"/api/v1/sessions/{session['id']}/complete", headers=headers)
 

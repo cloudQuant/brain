@@ -2,7 +2,24 @@ export type CognitiveDomain =
   | "working_memory"
   | "attention_control"
   | "processing_speed"
-  | "delayed_recall";
+  | "delayed_recall"
+  | "language"
+  | "visual_spatial"
+  | "executive_function"
+  | "wellbeing_reflection";
+
+export type InputMode = "keyboard" | "touch" | "voice_optional" | "audio_required";
+
+/** Cognitive difficulty levels mapped to education stages. */
+export type DifficultyLevel = 1 | 2 | 3 | 4 | 5;
+
+export const DIFFICULTY_LABELS: Record<DifficultyLevel, string> = {
+  1: "小学",
+  2: "中学",
+  3: "高中",
+  4: "大学",
+  5: "研究生",
+};
 
 export interface TaskMetadata {
   slug: string;
@@ -11,12 +28,14 @@ export interface TaskMetadata {
   domain: CognitiveDomain;
   status: "stable" | "experimental" | "retired";
   defaultMinutes: number;
-  inputModes: Array<"keyboard" | "touch" | "voice_optional">;
+  defaultDifficulty: DifficultyLevel;
+  inputModes: Array<InputMode>;
   accessibility: {
     largeTargets: boolean;
-    reducedMotionSafe: boolean;
+    reducedMotionSafe?: boolean;
     colorBlindMode?: boolean;
     audioOptional?: boolean;
+    audioRequired?: boolean;
   };
   description: string;
 }
@@ -51,5 +70,16 @@ export interface TrialScore {
   accuracy: number | null;
   correctCount: number;
   totalCount: number;
+  medianReactionMs: number | null;
+}
+
+/** One completed task's compact score summary for the personal trend view. */
+export interface TaskScoreRecord {
+  id: string;
+  taskSlug: string;
+  completedAt: string;
+  correctCount: number;
+  totalCount: number;
+  accuracy: number | null;
   medianReactionMs: number | null;
 }

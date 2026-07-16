@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 from app.api.v1.routes import apply_difficulty_adjustments
@@ -11,7 +12,21 @@ def _complete_session_with(store: InMemoryStore, email: str, slug: str, trials: 
     user = store.create_user(
         email=email, password_hash="x", display_name="A", birth_year=None
     )
-    session = store.create_session(user_id=user.id, daily_plan_id="plan_1")
+    generated_plan = DailyPlanPolicy().generate(
+        user_id=user.id,
+        plan_date=date.today(),
+        task_catalog=CORE_TASKS,
+        recent_domain_scores={},
+        light_mode=False,
+    )
+    selected_item = next(item for item in generated_plan.items if item.task_slug == slug)
+    plan = replace(
+        generated_plan,
+        items=[selected_item],
+        estimated_minutes=selected_item.estimated_minutes,
+    )
+    store.save_daily_plan(plan)
+    session = store.create_session(user_id=user.id, daily_plan_id=plan.id)
     run = store.add_task_run(session=session, task_slug=slug, task_version="1.0.0")
     store.add_trials(
         session=session,
@@ -21,6 +36,7 @@ def _complete_session_with(store: InMemoryStore, email: str, slug: str, trials: 
             for i, (correct, ms) in enumerate(trials, start=1)
         ],
     )
+    store.complete_task_run(session=session, task_run_id=run.id)
     store.complete_session(session)
     apply_difficulty_adjustments(store, user.id, session)
     return user.id

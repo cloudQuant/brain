@@ -10,8 +10,19 @@ interface StroopConfig {
   colorBlindMode?: boolean;
 }
 
-function mountStroop(config: StroopConfig, clock: () => number, rng?: Rng) {
-  return mount(StroopTask, { props: rng ? { config, clock, rng } : { config, clock } });
+function mountStroop(
+  config: StroopConfig,
+  clock: () => number,
+  rng?: Rng,
+  resumeOffset?: number,
+) {
+  const props: { config: StroopConfig; clock: () => number; rng?: Rng; resumeOffset?: number } = {
+    config,
+    clock,
+  };
+  if (rng) props.rng = rng;
+  if (resumeOffset !== undefined) props.resumeOffset = resumeOffset;
+  return mount(StroopTask, { props });
 }
 
 function sequenceRng(values: number[]): Rng {
@@ -67,16 +78,15 @@ describe("StroopTask", () => {
     expect(emittedTrials(wrapper)).toHaveLength(3);
   });
 
-  it("end-early emits complete with whatever trials exist", async () => {
+  it("end-early emits skip without falsely completing collected trials", async () => {
     let now = 0;
     const wrapper = mountStroop({ trials: 5 }, () => now);
 
     await wrapper.find('[data-testid="stroop-response-red"]').trigger("click");
     await wrapper.find('[data-testid="stroop-end-early"]').trigger("click");
 
-    const complete = wrapper.emitted<TrialRecord[][]>("complete");
-    expect(complete).toHaveLength(1);
-    expect(complete![0][0]).toHaveLength(1);
+    expect(wrapper.emitted("skip")).toHaveLength(1);
+    expect(wrapper.emitted("complete")).toBeUndefined();
   });
 
   it("records correctness relative to the ink color with a seeded stimulus", async () => {
@@ -92,5 +102,26 @@ describe("StroopTask", () => {
     // The cycling RNG reproduces the same stimulus; green is wrong (ink is blue).
     await wrapper.find('[data-testid="stroop-response-green"]').trigger("click");
     expect(emittedTrials(wrapper)[1]!.correct).toBe(false);
+  });
+
+  it("resumes mid-task from the resume offset (FR-6 trial-level resume)", async () => {
+    // Two trials were already submitted before the pause; resume continues from 3.
+    let now = 0;
+    const wrapper = mountStroop({ trials: 4 }, () => now, undefined, 2);
+
+    expect(wrapper.find('[data-testid="stroop-progress"]').text()).toContain("3 / 4");
+
+    // Only the remaining 2 trials should be emitted, with indices 3 and 4.
+    await wrapper.find('[data-testid="stroop-response-blue"]').trigger("click");
+    await wrapper.find('[data-testid="stroop-response-blue"]').trigger("click");
+
+    const trials = emittedTrials(wrapper);
+    expect(trials).toHaveLength(2);
+    expect(trials[0]!.trialIndex).toBe(3);
+    expect(trials[1]!.trialIndex).toBe(4);
+
+    const complete = wrapper.emitted<TrialRecord[][]>("complete");
+    expect(complete).toHaveLength(1);
+    expect(complete![0][0]).toHaveLength(2); // only the new trials, not the resumed ones
   });
 });

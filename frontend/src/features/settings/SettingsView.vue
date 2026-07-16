@@ -7,6 +7,7 @@ import { useTrainingStore } from "../../shared/useTrainingStore";
 
 const auth = useAuthStore();
 const store = useTrainingStore();
+const currentLocale = ref(localStorage.getItem("braindaily-locale") || "zh-CN");
 
 const mode = ref<"login" | "register">("login");
 const email = ref("");
@@ -16,8 +17,18 @@ const errorMsg = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const submitting = ref(false);
 
+const locales = [
+  { code: "zh-CN", label: "中文" },
+  { code: "en-US", label: "English" },
+];
+
 function onToggle(storeSetter: (value: boolean) => void, event: Event) {
   storeSetter((event.target as HTMLInputElement).checked);
+}
+
+function setLocale(code: string) {
+  currentLocale.value = code;
+  localStorage.setItem("braindaily-locale", code);
 }
 
 async function submit() {
@@ -91,6 +102,22 @@ async function deleteAccount() {
         <h1>设置</h1>
       </div>
     </header>
+
+    <!-- Language Picker -->
+    <section class="settings-panel">
+      <h2>语言</h2>
+      <div class="locale-picker">
+        <button
+          v-for="locale in locales"
+          :key="locale.code"
+          type="button"
+          :class="{ active: currentLocale === locale.code }"
+          @click="setLocale(locale.code)"
+        >
+          {{ locale.label }}
+        </button>
+      </div>
+    </section>
 
     <section class="settings-panel" data-testid="account-panel">
       <div v-if="!auth.isAuthenticated" class="auth-form">
@@ -223,3 +250,26 @@ async function deleteAccount() {
     </section>
   </section>
 </template>
+
+<style scoped>
+.locale-picker {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.locale-picker button {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f4f6f2;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.locale-picker button.active {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+</style>

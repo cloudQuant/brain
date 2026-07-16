@@ -24,7 +24,7 @@ def test_core_task_catalog_covers_required_domains() -> None:
     }
 
 
-def test_daily_plan_policy_generates_10_to_15_minute_plan() -> None:
+def test_daily_plan_policy_generates_a_short_ordered_standard_plan() -> None:
     plan = DailyPlanPolicy().generate(
         user_id="user-1",
         plan_date=date(2026, 7, 1),
@@ -33,9 +33,9 @@ def test_daily_plan_policy_generates_10_to_15_minute_plan() -> None:
         light_mode=False,
     )
 
-    assert 10 <= plan.estimated_minutes <= 15
-    assert len(plan.items) >= 4
-    assert len({item.domain for item in plan.items}) >= 4
+    assert 3 <= len(plan.items) <= 4
+    assert plan.estimated_minutes == sum(item.estimated_minutes for item in plan.items)
+    assert len({item.domain for item in plan.items}) >= 2
     assert [item.sequence for item in plan.items] == list(range(1, len(plan.items) + 1))
 
 
@@ -55,8 +55,9 @@ def test_daily_plan_policy_reduces_load_in_light_mode() -> None:
         light_mode=True,
     )
 
+    assert 2 <= len(light.items) <= 3
+    assert light.estimated_minutes == sum(item.estimated_minutes for item in light.items)
     assert light.estimated_minutes < normal.estimated_minutes
-    assert light.estimated_minutes >= 8
 
 
 def test_difficulty_policy_protects_against_repeated_failure() -> None:

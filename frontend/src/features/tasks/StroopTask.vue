@@ -19,17 +19,23 @@ interface Props {
   clock?: Clock;
   /** Injectable RNG for deterministic stimulus tests (H3). */
   rng?: Rng;
+  /** FR-6: trials already submitted to this run before a resume. New trials
+   * emit with indices offset+1.. and the task completes after the remainder. */
+  resumeOffset?: number;
 }
 const props = defineProps<Props>();
 const emit = defineEmits<{
   trial: [trial: TrialRecord];
   complete: [trials: TrialRecord[]];
+  skip: [];
 }>();
 
 const clock = props.clock ?? defaultClock;
 const rng = props.rng ?? Math.random;
 const options = stroopResponseOptions();
 const timer = createTimer(clock);
+const resumeOffset = computed(() => props.resumeOffset ?? 0);
+const remainingTrials = computed(() => Math.max(0, props.config.trials - resumeOffset.value));
 
 const trials = ref<TrialRecord[]>([]);
 const stimulus = ref<StroopStimulus>(generateStroopTrial(rng));
@@ -62,7 +68,7 @@ function respond(responseKey: string) {
   const reactionMs = Math.round(timer.elapsed());
   const correct = scoreStroopResponse(stimulus.value, responseKey);
   const trial: TrialRecord = {
-    trialIndex: trials.value.length + 1,
+    trialIndex: resumeOffset.value + trials.value.length + 1,
     stimulus: {
       wordColorKey: stimulus.value.wordColorKey,
       inkColorKey: stimulus.value.inkColorKey,
@@ -76,7 +82,7 @@ function respond(responseKey: string) {
   emit("trial", trial);
   lastCorrect.value = correct;
 
-  if (trials.value.length >= props.config.trials) {
+  if (trials.value.length >= remainingTrials.value) {
     finished.value = true;
     emit("complete", trials.value);
     return;
@@ -90,7 +96,7 @@ function endEarly() {
     return;
   }
   finished.value = true;
-  emit("complete", trials.value);
+  emit("skip");
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -116,7 +122,7 @@ timer.start();
       选择文字的<strong>墨水颜色</strong>（而非字义），可按 1-4 键或点击按钮
     </p>
     <p class="task-progress" data-testid="stroop-progress">
-      第 {{ Math.min(trials.length + 1, config.trials) }} / {{ config.trials }} 试次
+      第 {{ Math.min(resumeOffset + trials.length + 1, config.trials) }} / {{ config.trials }} 试次
     </p>
 
     <div class="stroop-stimulus" data-testid="stroop-stimulus" :style="{ color: inkColor }">
@@ -152,7 +158,7 @@ timer.start();
     </p>
 
     <button class="secondary-action" data-testid="stroop-end-early" type="button" @click="endEarly">
-      结束本任务
+      暂停并返回
     </button>
   </div>
 </template>

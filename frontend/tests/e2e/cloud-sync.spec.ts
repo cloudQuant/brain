@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { BrainDailyPage } from "./pages/BrainDailyPage";
 
 // These tests require the backend API running at http://127.0.0.1:8000.
-// Start it with: cd backend && python -m uvicorn app.main:app --port 8000.
+// Start it with the repository's local persistent dev runner: ./start_app.sh dev.
 
 test.describe("cloud-synced training (authenticated)", () => {
   test("register, complete a session, and see real backend-backed progress", async ({ page }) => {
@@ -27,5 +27,7 @@ test.describe("cloud-synced training (authenticated)", () => {
     await app.openTab("progress");
     await expect(page.getByText("完成会话")).toBeVisible();
     await expect(page.locator(".trend-list progress").first()).toBeVisible();
+    await expect(page.getByTestId("task-score-history")).toContainText("Visual N-Back");
+    await expect.poll(() => page.locator(".score-history-row").count()).toBeGreaterThan(0);
   });
 });

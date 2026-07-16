@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { domainLabels } from "../../shared/domainLabels";
 import { useApiSession } from "../../shared/useApiSession";
@@ -19,6 +19,8 @@ interface CurrentItem {
   config: Record<string, unknown>;
 }
 
+const props = defineProps<{ selectedTaskSlug?: string | null }>();
+const emit = defineEmits<{ pause: []; "selected-task-complete": [] }>();
 const auth = useAuthStore();
 const store = useTrainingStore();
 const apiSession = useApiSession();
@@ -29,7 +31,11 @@ const useApi = computed(() => auth.isAuthenticated);
 
 const currentItem = computed<CurrentItem | null>(() => {
   if (useApi.value) {
-    const item = apiSession.currentItem.value;
+    const selectedItem =
+      props.selectedTaskSlug && !apiSession.completedTaskSlugs.value.includes(props.selectedTaskSlug)
+        ? apiSession.plan.value?.items.find((item) => item.task_slug === props.selectedTaskSlug)
+        : undefined;
+    const item = selectedItem ?? apiSession.currentItem.value;
     if (!item) {
       return null;
     }
@@ -42,7 +48,12 @@ const currentItem = computed<CurrentItem | null>(() => {
       config: camelConfig(item.config),
     };
   }
-  const local = store.plan.items.find((item) => !store.completedTaskSlugs.includes(item.taskSlug));
+  const selectedItem =
+    props.selectedTaskSlug && !store.completedTaskSlugs.includes(props.selectedTaskSlug)
+      ? store.plan.items.find((item) => item.taskSlug === props.selectedTaskSlug)
+      : undefined;
+  const local =
+    selectedItem ?? store.plan.items.find((item) => !store.completedTaskSlugs.includes(item.taskSlug));
   return local ? toCurrentItem(local) : null;
 });
 
@@ -93,14 +104,28 @@ async function onTaskComplete() {
   if (!item) {
     return;
   }
+  const completedScore = scoreTrials(currentTaskTrials.value);
+  let completed = false;
   try {
     if (useApi.value) {
       await apiSession.completeTask(item.taskSlug);
     } else {
+      store.recordTaskScore({
+        taskSlug: item.taskSlug,
+        completedAt: new Date().toISOString(),
+        correctCount: completedScore.correctCount,
+        totalCount: completedScore.totalCount,
+        accuracy: completedScore.accuracy,
+        medianReactionMs: completedScore.medianReactionMs,
+      });
       store.completeTask(item.taskSlug);
     }
+    completed = true;
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : "提交失败，请重试。";
+  }
+  if (completed && props.selectedTaskSlug === item.taskSlug) {
+    emit("selected-task-complete");
   }
   currentTaskTrials.value = [];
 }
@@ -113,12 +138,41 @@ async function ensureApiReady() {
     if (!apiSession.plan.value) {
       await apiSession.loadPlan();
     }
-    // Session creation is handled by startTask on the first task; calling it
-    // here too would race the watcher and create two sessions.
+    // Eagerly start-or-resume the session so resumed task_runs rehydrate
+    // before currentItem resolves - this prevents the startTask watcher from
+    // targeting a completed task. ensureSession is idempotent and race-guarded.
+    await apiSession.ensureSession();
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : "无法加载训练计划。";
   }
 }
+
+/** FR-6: pause the in-progress session (flushes mid-task trials) and return
+ * to the Today screen, where it can be resumed later today. */
+async function onPause() {
+  if (useApi.value) {
+    try {
+      await apiSession.interruptSession();
+    } catch {
+      // Best-effort: the session is still resumable even if interrupt failed.
+    }
+  }
+  emit("pause");
+}
+
+function handleBeforeUnload() {
+  // Fire-and-forget: a reload/close mid-session leaves the session resumable.
+  if (useApi.value) {
+    void apiSession.interruptSession();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("beforeunload", handleBeforeUnload);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", handleBeforeUnload);
+});
 
 watch(
   () => auth.isAuthenticated,
@@ -131,8 +185,10 @@ watch(
 );
 
 watch(currentItem, async (item) => {
+  // Always clear trials when switching tasks to prevent memory buildup
+  currentTaskTrials.value = [];
+
   if (useApi.value && item) {
-    currentTaskTrials.value = [];
     try {
       await apiSession.startTask(item.taskSlug, item.taskVersion);
     } catch (exc) {
@@ -183,9 +239,21 @@ watch(isComplete, async (complete) => {
         :is="currentComponent"
         :key="currentItem.id"
         :config="currentItem.config"
+        :resume-offset="useApi ? apiSession.resumeOffsetFor(currentItem.taskSlug) : 0"
         @trial="onTrial"
         @complete="onTaskComplete"
+        @skip="onPause"
       />
+
+      <button
+        v-if="useApi"
+        class="secondary-action"
+        data-testid="session-pause"
+        type="button"
+        @click="onPause"
+      >
+        暂停并保存
+      </button>
 
       <dl v-if="currentTaskTrials.length > 0" class="score-row" data-testid="task-score">
         <div>

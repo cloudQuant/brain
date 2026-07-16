@@ -19,6 +19,7 @@ def test_register_rejects_invalid_email() -> None:
 
 def test_login_rate_limited_after_threshold() -> None:
     app = create_app()
+    app.state.auth_limiter.window_seconds = 3600
     app.state.store.create_user(
         email="rate@example.com",
         password_hash=hash_password("StrongPass1"),
@@ -44,6 +45,7 @@ def test_login_rate_limited_after_threshold() -> None:
 
 def test_settings_reject_default_secret_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRAINDAILY_ENVIRONMENT", "production")
+    monkeypatch.setenv("BRAINDAILY_STORE_BACKEND", "persistent")
     monkeypatch.setenv("BRAINDAILY_JWT_SECRET", "dev-secret-change-me")
     with pytest.raises(ValidationError):
         Settings()
@@ -51,9 +53,21 @@ def test_settings_reject_default_secret_in_production(monkeypatch: pytest.Monkey
 
 def test_settings_accept_custom_secret_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRAINDAILY_ENVIRONMENT", "production")
+    monkeypatch.setenv("BRAINDAILY_STORE_BACKEND", "persistent")
     monkeypatch.setenv("BRAINDAILY_JWT_SECRET", "a-real-production-secret")
     settings = Settings()
     assert settings.jwt_secret == "a-real-production-secret"
+
+
+def test_settings_reject_memory_store_in_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BRAINDAILY_ENVIRONMENT", "production")
+    monkeypatch.setenv("BRAINDAILY_STORE_BACKEND", "memory")
+    monkeypatch.setenv("BRAINDAILY_JWT_SECRET", "a-real-production-secret")
+
+    with pytest.raises(ValidationError, match="memory store backend"):
+        Settings()
 
 
 def test_verify_password_handles_malformed_hash() -> None:

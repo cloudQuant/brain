@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watch } from "vue";
 
-import { api, setAuthToken } from "./api";
+import { api, getAuthToken, setAuthToken } from "./api";
 import { useAuthStore } from "./useAuthStore";
 
 vi.mock("./api", async () => {
@@ -74,6 +75,30 @@ describe("useAuthStore", () => {
     expect(store.token).toBe("tok2");
   });
 
+  it("publishes the API token before the reactive login token", async () => {
+    vi.mocked(api.login).mockResolvedValue({
+      user: userDto("ordered@login.test"),
+      access_token: "ordered-token",
+      token_type: "bearer",
+    });
+    const store = useAuthStore();
+    const apiTokensObservedByTokenWatch: Array<string | null> = [];
+    const stop = watch(
+      () => store.token,
+      (token) => {
+        if (token === "ordered-token") {
+          apiTokensObservedByTokenWatch.push(getAuthToken());
+        }
+      },
+      { flush: "sync" },
+    );
+
+    await store.login("ordered@login.test", "StrongPass1");
+    stop();
+
+    expect(apiTokensObservedByTokenWatch).toEqual(["ordered-token"]);
+  });
+
   it("logout clears token, user, and localStorage", async () => {
     vi.mocked(api.login).mockResolvedValue({
       user: userDto("e@f.com"),
@@ -87,5 +112,30 @@ describe("useAuthStore", () => {
     expect(store.isAuthenticated).toBe(false);
     expect(store.user).toBeNull();
     expect(localStorage.getItem("braindaily:auth:v1")).toBeNull();
+  });
+
+  it("clears the API token before publishing the reactive logout state", async () => {
+    vi.mocked(api.login).mockResolvedValue({
+      user: userDto("ordered@logout.test"),
+      access_token: "logout-token",
+      token_type: "bearer",
+    });
+    const store = useAuthStore();
+    await store.login("ordered@logout.test", "StrongPass1");
+    const apiTokensObservedByTokenWatch: Array<string | null> = [];
+    const stop = watch(
+      () => store.token,
+      (token) => {
+        if (token === null) {
+          apiTokensObservedByTokenWatch.push(getAuthToken());
+        }
+      },
+      { flush: "sync" },
+    );
+
+    store.logout();
+    stop();
+
+    expect(apiTokensObservedByTokenWatch).toEqual([null]);
   });
 });

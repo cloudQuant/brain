@@ -57,6 +57,24 @@ async function viewSummary(userId: string) {
   }
 }
 
+async function generateReport(userId: string) {
+  errorMsg.value = null;
+  notice.value = null;
+  try {
+    const report = await api.generateMonthlyReport(userId);
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `braindaily-monthly-report-${userId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    notice.value = "月度报告已下载。";
+  } catch (exc) {
+    errorMsg.value = exc instanceof ApiError ? exc.message : "报告生成失败";
+  }
+}
+
 onMounted(refresh);
 </script>
 
@@ -134,6 +152,11 @@ onMounted(refresh);
           </div>
         </div>
         <p v-if="selectedSummary" class="disclaimer">{{ selectedSummary.disclaimer }}</p>
+        <div class="report-actions">
+          <button class="secondary-action" type="button" @click="selectedSummary && generateReport(selectedSummary.user_id)">
+            📄 下载月度报告
+          </button>
+        </div>
       </section>
     </template>
   </section>

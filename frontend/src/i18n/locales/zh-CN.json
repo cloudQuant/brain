@@ -1,0 +1,111 @@
+{
+  "appName": "BrainDaily",
+  "nav": {
+    "today": "今日",
+    "session": "训练",
+    "progress": "趋势",
+    "gamification": "成就",
+    "wellbeing": "健康",
+    "family": "家庭",
+    "reminder": "提醒",
+    "settings": "设置"
+  },
+  "auth": {
+    "login": "登录",
+    "register": "注册并登录",
+    "email": "邮箱",
+    "password": "密码（至少 8 位）",
+    "displayName": "显示名",
+    "logout": "退出登录",
+    "loggedInAs": "已登录：",
+    "hint": "登录后训练数据会同步到云端并可跨设备查看；不登录则使用本机数据。"
+  },
+  "settings": {
+    "lightMode": "轻量训练",
+    "lightModeDesc": "约 8-10 分钟，适合疲劳或时间不足时",
+    "reducedMotion": "减少动画",
+    "reducedMotionDesc": "训练反馈不依赖快速动效，并跟随系统的减少动画偏好",
+    "soundEnabled": "声音提示",
+    "soundEnabledDesc": "音频任务保留视觉替代方案",
+    "exportData": "导出我的数据",
+    "exportDataDesc": "下载你的训练汇总（JSON），可离线保存。",
+    "deleteAccount": "删除账号",
+    "deleteAccountDesc": "永久删除账号与云端训练数据，不可恢复。",
+    "clearData": "清除本地数据",
+    "clearDataDesc": "清空本机保存的今日进度与偏好（仅影响本浏览器）"
+  },
+  "baseline": {
+    "title": "认知基线评估",
+    "intro": "基线评估帮助我们了解您当前的认知能力水平，从而为您定制个性化的训练计划。这大约需要 15-20 分钟。",
+    "disclaimer": "这不是医疗诊断，仅用于个性化起始难度。请勿将此结果用于自我诊断或替代专业医疗建议。",
+    "selfReport": "自我报告（可选）",
+    "sleepHours": "平均睡眠时长（小时）",
+    "exerciseFreq": "运动频率",
+    "stressLevel": "当前压力水平（1-5）",
+    "startAssessment": "开始评估",
+    "running": "正在评估...",
+    "runningDesc": "正在进行认知任务测试，请稍候。",
+    "completed": "评估完成",
+    "yourProfile": "您的认知画像"
+  },
+  "gamification": {
+    "title": "成就与连胜",
+    "streak": "连续训练",
+    "days": "天",
+    "longestStreak": "最长连胜",
+    "lastTraining": "上次训练",
+    "badges": "成就徽章",
+    "noAchievements": "暂无成就徽章，继续训练解锁更多！",
+    "loading": "加载中..."
+  },
+  "wellbeing": {
+    "title": "情绪与身心健康",
+    "logMood": "记录当前状态",
+    "moodQuestion": "心情如何？",
+    "energyLevel": "精力水平（1-5）",
+    "stressLevel": "压力水平（1-5）",
+    "sleepHours": "昨晚睡眠（小时）",
+    "sleepQuality": "睡眠质量（1-5）",
+    "tags": "标签",
+    "note": "备注（可选）",
+    "notePlaceholder": "今天发生了什么特别的事？",
+    "submit": "记录",
+    "recentTrends": "近期趋势",
+    "avgMood": "平均心情",
+    "avgEnergy": "平均精力",
+    "avgStress": "平均压力",
+    "avgSleep": "平均睡眠",
+    "trendImproving": "📈 改善中",
+    "trendDeclining": "📉 下降中",
+    "trendStable": "➡️ 稳定"
+  },
+  "reminder": {
+    "title": "训练提醒",
+    "enabled": "启用每日提醒",
+    "reminderTime": "提醒时间",
+    "reminderDays": "提醒天数",
+    "messageTemplate": "消息模板",
+    "soundEnabled": "提醒声音",
+    "saveSettings": "保存设置"
+  },
+  "progress": {
+    "brainAge": "脑龄评估",
+    "chronologicalAge": "实际年龄",
+    "brainAge": "脑龄",
+    "ageGap": "差距",
+    "radarChart": "认知雷达图",
+    "trendAnalysis": "趋势分析",
+    "weeklyTrend": "周趋势",
+    "changePercent": "变化幅度",
+    "bestDay": "最佳日",
+    "worstDay": "最差日",
+    "trainingScores": "训练成绩"
+  },
+  "tasks": {
+    "stroop": "斯特鲁普测试",
+    "nback": "N-Back 记忆",
+    "schulte": "舒尔特方格",
+    "visualSearch": "视觉搜索",
+    "delayedRecall": "延迟回忆"
+  }
+}

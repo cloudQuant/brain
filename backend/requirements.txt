@@ -6,8 +6,9 @@ SQLAlchemy==2.0.51
 alembic==1.18.5
 PyMySQL==1.1.2
 pymongo==4.10.1
-mongomock==4.2.0
+mongomock==4.2.0.post1
 bcrypt==5.0.0
 PyJWT==2.10.1
+tzdata>=2025.2,<2026
 pytest==8.4.2
 httpx==0.28.1

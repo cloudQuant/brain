@@ -46,7 +46,9 @@ def store() -> PersistentStore:
         conn.commit()
     engine.dispose()
 
-    relational = SqlAlchemyRelational.for_url(ROOT_MYSQL_URL + "braindaily_test")
+    relational = SqlAlchemyRelational.for_url(
+        ROOT_MYSQL_URL + "braindaily_test", create_schema=True
+    )
     client = MongoClient(MONGO_URL)
     database = client[MONGO_DB]
     database["sessions"].delete_many({})
@@ -73,6 +75,7 @@ def test_real_mysql_mongo_round_trip(store: PersistentStore) -> None:
         task_catalog=CORE_TASKS,
         recent_domain_scores={},
         light_mode=False,
+        selected_task_slugs=["visual-n-back"],
     )
     store.save_daily_plan(plan)
     fetched = store.get_daily_plan(user_id=user.id, plan_date=date.today())
@@ -92,6 +95,8 @@ def test_real_mysql_mongo_round_trip(store: PersistentStore) -> None:
             )
         ],
     )
+    completed_run = store.complete_task_run(session=session, task_run_id=run.id)
+    assert completed_run is not None
     store.complete_session(session)
 
     completed = store.completed_sessions_for_user(user.id)

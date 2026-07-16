@@ -1,0 +1,111 @@
+{
+  "appName": "BrainDaily",
+  "nav": {
+    "today": "Today",
+    "session": "Train",
+    "progress": "Trends",
+    "gamification": "Achievements",
+    "wellbeing": "Wellbeing",
+    "family": "Family",
+    "reminder": "Reminders",
+    "settings": "Settings"
+  },
+  "auth": {
+    "login": "Login",
+    "register": "Register & Login",
+    "email": "Email",
+    "password": "Password (min 8 chars)",
+    "displayName": "Display Name",
+    "logout": "Logout",
+    "loggedInAs": "Logged in as:",
+    "hint": "Login to sync training data to the cloud and access it across devices; without login, data stays on this device."
+  },
+  "settings": {
+    "lightMode": "Light Training",
+    "lightModeDesc": "About 8-10 minutes, great for fatigue or short on time",
+    "reducedMotion": "Reduce Motion",
+    "reducedMotionDesc": "Training feedback doesn't rely on fast animations and respects system preferences",
+    "soundEnabled": "Sound Effects",
+    "soundEnabledDesc": "Audio tasks keep visual alternatives available",
+    "exportData": "Export My Data",
+    "exportDataDesc": "Download your training summary (JSON) for offline storage.",
+    "deleteAccount": "Delete Account",
+    "deleteAccountDesc": "Permanently delete your account and cloud training data. This cannot be undone.",
+    "clearData": "Clear Local Data",
+    "clearDataDesc": "Clear today's progress and preferences stored locally (this browser only)."
+  },
+  "baseline": {
+    "title": "Cognitive Baseline Assessment",
+    "intro": "The baseline assessment helps us understand your current cognitive ability level so we can customize a personalized training plan. This takes about 15-20 minutes.",
+    "disclaimer": "This is not a medical diagnosis, only used for personalized starting difficulty. Please do not use these results for self-diagnosis or to replace professional medical advice.",
+    "selfReport": "Self Report (Optional)",
+    "sleepHours": "Average Sleep Hours",
+    "exerciseFreq": "Exercise Frequency",
+    "stressLevel": "Current Stress Level (1-5)",
+    "startAssessment": "Start Assessment",
+    "running": "Assessing...",
+    "runningDesc": "Cognitive tasks are running. Please wait.",
+    "completed": "Assessment Complete",
+    "yourProfile": "Your Cognitive Profile"
+  },
+  "gamification": {
+    "title": "Achievements & Streaks",
+    "streak": "Training Streak",
+    "days": "days",
+    "longestStreak": "Longest Streak",
+    "lastTraining": "Last Training",
+    "badges": "Achievement Badges",
+    "noAchievements": "No badges yet. Keep training to unlock more!",
+    "loading": "Loading..."
+  },
+  "wellbeing": {
+    "title": "Mood & Wellbeing",
+    "logMood": "Log How You Feel",
+    "moodQuestion": "How are you feeling?",
+    "energyLevel": "Energy Level (1-5)",
+    "stressLevel": "Stress Level (1-5)",
+    "sleepHours": "Last Night Sleep (hours)",
+    "sleepQuality": "Sleep Quality (1-5)",
+    "tags": "Tags",
+    "note": "Note (optional)",
+    "notePlaceholder": "Anything special happen today?",
+    "submit": "Log",
+    "recentTrends": "Recent Trends",
+    "avgMood": "Avg Mood",
+    "avgEnergy": "Avg Energy",
+    "avgStress": "Avg Stress",
+    "avgSleep": "Avg Sleep",
+    "trendImproving": "📈 Improving",
+    "trendDeclining": "📉 Declining",
+    "trendStable": "➡️ Stable"
+  },
+  "reminder": {
+    "title": "Training Reminders",
+    "enabled": "Enable Daily Reminder",
+    "reminderTime": "Reminder Time",
+    "reminderDays": "Reminder Days",
+    "messageTemplate": "Message Template",
+    "soundEnabled": "Reminder Sound",
+    "saveSettings": "Save Settings"
+  },
+  "progress": {
+    "brainAge": "Brain Age",
+    "chronologicalAge": "Chronological Age",
+    "brainAge": "Brain Age",
+    "ageGap": "Gap",
+    "radarChart": "Cognitive Radar",
+    "trendAnalysis": "Trend Analysis",
+    "weeklyTrend": "Weekly Trend",
+    "changePercent": "Change",
+    "bestDay": "Best Day",
+    "worstDay": "Worst Day",
+    "trainingScores": "Training Scores"
+  },
+  "tasks": {
+    "stroop": "Stroop Test",
+    "nback": "N-Back Memory",
+    "schulte": "Schulte Table",
+    "visualSearch": "Visual Search",
+    "delayedRecall": "Delayed Recall"
+  }
+}

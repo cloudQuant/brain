@@ -14,11 +14,15 @@ interface Props {
   config: { gridSize: number };
   /** Injectable clock for deterministic tests (NFR-6). */
   clock?: Clock;
+  /** FR-6: accepted for contract uniformity. Schulte is a single continuous
+   * grid, so mid-task resume restarts the grid (grid state is not persisted). */
+  resumeOffset?: number;
 }
 const props = defineProps<Props>();
 const emit = defineEmits<{
   trial: [trial: TrialRecord];
   complete: [trials: TrialRecord[]];
+  skip: [];
 }>();
 
 const clock = props.clock ?? defaultClock;
@@ -31,9 +35,15 @@ const errors = ref(0);
 const lastWrong = ref(false);
 const finished = ref(false);
 
+const CELL_SIZE_PX = 48;
+const GRID_GAP_PX = 8;
 const target = computed(() => grid.value.length);
 const expected = computed(() => nextExpected(alreadyCorrect.value));
 const isDone = computed(() => isComplete(alreadyCorrect.value, props.config.gridSize));
+const gridStyle = computed(() => ({
+  gridTemplateColumns: `repeat(${props.config.gridSize}, minmax(0, 1fr))`,
+  maxWidth: `${props.config.gridSize * CELL_SIZE_PX + (props.config.gridSize - 1) * GRID_GAP_PX}px`,
+}));
 
 function handleClick(cellIndex: number) {
   if (finished.value) {
@@ -72,7 +82,7 @@ function endEarly() {
     return;
   }
   finished.value = true;
-  emit("complete", trials.value);
+  emit("skip");
 }
 
 function isFound(value: number): boolean {
@@ -90,7 +100,7 @@ timer.start();
 
     <div
       class="schulte-grid"
-      :style="{ gridTemplateColumns: `repeat(${config.gridSize}, minmax(0, 1fr))` }"
+      :style="gridStyle"
       role="group"
       :aria-label="`Schulte ${config.gridSize} 乘 ${config.gridSize} 表格，请按顺序点击`"
     >
@@ -119,7 +129,7 @@ timer.start();
     </p>
 
     <button class="secondary-action" data-testid="schulte-end-early" type="button" @click="endEarly">
-      结束本任务
+      暂停并返回
     </button>
   </div>
 </template>

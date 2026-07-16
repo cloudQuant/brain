@@ -84,6 +84,17 @@ button {
   background: transparent;
   text-align: left;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-tab .tab-icon {
+  font-size: 16px;
+}
+
+.nav-tab .tab-label {
+  font-weight: 500;
 }
 
 .nav-tab:hover,
@@ -159,6 +170,7 @@ p {
   color: #17201a;
   border: 1px solid var(--border);
   background: #ffffff;
+  transition: none;
 }
 
 .secondary-action:hover {
@@ -214,6 +226,11 @@ p {
   display: grid;
   gap: 10px;
   padding: 18px;
+}
+
+.task-card-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .task-card-header,
@@ -330,6 +347,11 @@ progress {
   accent-color: var(--primary);
 }
 
+.report-actions {
+  margin-top: 1rem;
+  text-align: center;
+}
+
 .disclaimer {
   max-width: 780px;
   color: #6b4b27;
@@ -338,6 +360,18 @@ progress {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Ensure focus is visible on all interactive elements */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 
 @media (max-width: 860px) {
@@ -498,15 +532,16 @@ progress {
 /* Schulte task */
 .schulte-grid {
   display: grid;
+  inline-size: 100%;
   gap: 8px;
-  margin: 18px 0;
+  margin: 18px auto;
 }
 
 .schulte-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 56px;
+  min-height: 48px;
   aspect-ratio: 1;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -527,6 +562,119 @@ progress {
   margin: 0 0 12px;
   color: var(--danger);
   font-weight: 700;
+}
+
+/* Visual N-Back task */
+.nback-task,
+.visual-search-task,
+.delayed-recall-task {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  outline: none;
+}
+
+.nback-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 288px);
+}
+
+.nback-cell {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f4f6f2;
+}
+
+.nback-cell.active {
+  border: 3px solid var(--primary-strong);
+  background: var(--primary);
+}
+
+.nback-cell.active::after {
+  content: "●";
+  color: #ffffff;
+  font-size: 28px;
+}
+
+.nback-responses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.nback-feedback,
+.visual-search-feedback {
+  margin: 0;
+  color: var(--primary-strong);
+  font-weight: 700;
+}
+
+/* Visual Search task */
+.visual-search-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 318px);
+}
+
+.visual-search-cell {
+  min-height: 72px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #17201a;
+  font-size: 32px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.visual-search-cell:hover,
+.visual-search-cell:focus-visible {
+  border-color: var(--focus);
+  background: #eef7f4;
+}
+
+/* Delayed Recall task */
+.delayed-recall-task > section {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 560px);
+}
+
+.delayed-recall-study-words,
+.delayed-recall-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.delayed-recall-word,
+.delayed-recall-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f4f6f2;
+  color: #17201a;
+  font-weight: 700;
+}
+
+.delayed-recall-option {
+  cursor: pointer;
+}
+
+.delayed-recall-option.selected {
+  border-color: var(--primary-strong);
+  background: #dff1ec;
 }
 
 /* Placeholder task */
@@ -551,6 +699,79 @@ progress {
 .trend-detail {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+/* Personal task score history */
+.score-history {
+  width: min(100%, 860px);
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+
+.score-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.score-history-header span {
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.score-history-list {
+  display: grid;
+  border-top: 1px solid var(--border);
+}
+
+.score-history-row {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(0, 2fr);
+  gap: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.score-history-task {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.score-history-task span {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.score-history-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.score-history-metrics dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.score-history-metrics dd {
+  margin: 4px 0 0;
+  color: #17201a;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .score-history-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .score-history-metrics {
+    gap: 8px;
+  }
 }
 
 .auth-form {

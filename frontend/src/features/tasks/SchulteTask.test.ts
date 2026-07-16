@@ -69,15 +69,14 @@ describe("SchulteTask", () => {
     expect(emittedTrials(wrapper).every((trial) => trial.correct)).toBe(true);
   });
 
-  it("end-early emits complete with the trials collected so far", async () => {
+  it("end-early emits skip without falsely completing collected trials", async () => {
     let now = 0;
     const wrapper = mountSchulte(4, () => now);
 
     await wrapper.find('[data-testid="schulte-cell-1"]').trigger("click");
     await wrapper.find('[data-testid="schulte-end-early"]').trigger("click");
 
-    const complete = wrapper.emitted<TrialRecord[][]>("complete");
-    expect(complete).toHaveLength(1);
-    expect(complete![0][0]).toHaveLength(1);
+    expect(wrapper.emitted("skip")).toHaveLength(1);
+    expect(wrapper.emitted("complete")).toBeUndefined();
   });
 });

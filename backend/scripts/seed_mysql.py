@@ -5,8 +5,14 @@ from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.infrastructure.mysql.models import ContentClaim, FeatureFlag, TaskCatalog
+from app.infrastructure.mysql.models import (
+    AchievementDefinition,
+    ContentClaim,
+    FeatureFlag,
+    TaskCatalog,
+)
 from app.infrastructure.mysql.seeds import (
+    achievement_seed_rows,
     content_claim_seed_rows,
     feature_flag_seed_rows,
     task_seed_rows,
@@ -42,6 +48,19 @@ def main() -> None:
             ContentClaim,
             content_claim_seed_rows(),
             ["body", "disclaimer", "status"],
+        )
+        upsert_rows(
+            session,
+            AchievementDefinition,
+            achievement_seed_rows(),
+            [
+                "title",
+                "description",
+                "category",
+                "icon",
+                "criteria_json",
+                "sort_order",
+            ],
         )
         session.commit()
 

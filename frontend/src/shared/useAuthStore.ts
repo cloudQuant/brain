@@ -36,9 +36,9 @@ export const useAuthStore = defineStore("auth", () => {
   const isAuthenticated = computed(() => token.value !== null);
 
   function setSession(accessToken: string, userDto: UserDto): void {
+    setAuthToken(accessToken);
     token.value = accessToken;
     user.value = userDto;
-    setAuthToken(accessToken);
     saveToken(accessToken);
   }
 
@@ -70,11 +70,22 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function logout(): void {
+    setAuthToken(null);
     token.value = null;
     user.value = null;
-    setAuthToken(null);
     saveToken(null);
   }
 
-  return { token, user, isAuthenticated, register, login, fetchMe, logout };
+  async function remoteLogout(): Promise<void> {
+    if (!token.value) return;
+    try {
+      await api.logout();
+    } catch {
+      // Best-effort: server-side revocation failed, client state is still cleared.
+    } finally {
+      logout();
+    }
+  }
+
+  return { token, user, isAuthenticated, register, login, fetchMe, logout, remoteLogout };
 });

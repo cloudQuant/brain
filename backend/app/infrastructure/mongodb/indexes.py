@@ -12,6 +12,10 @@ def mongo_index_specs() -> dict[str, list[MongoIndexSpec]]:
                 "name": "idx_sessions_user_started",
             },
             {
+                "keys": [("user_id", 1), ("status", 1)],
+                "name": "idx_sessions_user_status",
+            },
+            {
                 "keys": [("daily_plan_id", 1)],
                 "name": "idx_sessions_daily_plan",
                 "sparse": True,

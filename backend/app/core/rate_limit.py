@@ -2,6 +2,17 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
+from typing import Protocol
+
+
+class RateLimiterProtocol(Protocol):
+    """Interface for rate limiting implementations (NFR-9)."""
+
+    def allow(self, key: str) -> bool:
+        ...
+
+    def reset(self) -> None:
+        ...
 
 
 class RateLimiter:

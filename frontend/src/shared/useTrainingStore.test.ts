@@ -2,7 +2,13 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 
-import { loadState, saveState, todayDate, type PersistedState } from "./persistence";
+import {
+  PERSISTENCE_VERSION,
+  loadState,
+  saveState,
+  todayDate,
+  type PersistedState,
+} from "./persistence";
 import { useTrainingStore } from "./useTrainingStore";
 
 function freshStore() {
@@ -12,7 +18,7 @@ function freshStore() {
 
 function persistedState(overrides: Partial<PersistedState> = {}): PersistedState {
   return {
-    version: 1,
+    version: PERSISTENCE_VERSION,
     planDate: todayDate(),
     lightMode: false,
     reducedMotion: false,
@@ -35,6 +41,22 @@ afterEach(() => {
 
 describe("useTrainingStore", () => {
   describe("hydration (FR-1 / FR-6)", () => {
+    it("restores a same-day selected subset and its partial completion", async () => {
+      const store = freshStore();
+      store.selectPlanTasks(["visual-n-back", "stroop"]);
+      store.completeTask("visual-n-back");
+      await nextTick();
+
+      const restored = freshStore();
+
+      expect(restored.plan.items.map((item) => item.taskSlug)).toEqual([
+        "visual-n-back",
+        "stroop",
+      ]);
+      expect(restored.completedTaskSlugs).toEqual(["visual-n-back"]);
+      expect(restored.plan.status).toBe("ready");
+    });
+
     it("restores same-day completed tasks so the session resumes", () => {
       saveState(
         persistedState({
@@ -45,7 +67,8 @@ describe("useTrainingStore", () => {
       const store = freshStore();
 
       expect(store.completedTaskSlugs).toEqual(["visual-n-back", "stroop"]);
-      expect(store.progressPercent).toBe(40);
+      // With 13 tasks total, 2 completed = ~15%
+      expect(store.progressPercent).toBe(Math.round((2 / store.plan.items.length) * 100));
     });
 
     it("restores completed session count from the same day", () => {
@@ -89,9 +112,58 @@ describe("useTrainingStore", () => {
       const restored = freshStore();
       expect(restored.plan.status).toBe("completed");
     });
+
+    it("trims an oversized persisted score history to 1000 records during hydration", () => {
+      const taskScoreHistory = Array.from({ length: 1001 }, (_, index) => ({
+        id: `persisted-score-${index}`,
+        taskSlug: "stroop",
+        completedAt: "2026-07-12T08:00:00.000Z",
+        correctCount: 1,
+        totalCount: 1,
+        accuracy: 1,
+        medianReactionMs: null,
+      }));
+      saveState(persistedState({ taskScoreHistory }));
+
+      const store = freshStore();
+
+      expect(store.taskScoreHistory).toHaveLength(1000);
+      expect(store.taskScoreHistory[0]?.id).toBe("persisted-score-0");
+      expect(store.taskScoreHistory[999]?.id).toBe("persisted-score-999");
+      expect(store.taskScoreHistory.some((record) => record.id === "persisted-score-1000")).toBe(false);
+    });
   });
 
   describe("completeTask (immutability + idempotency)", () => {
+    it("selects a valid distinct subset and completes after only those tasks", () => {
+      const store = freshStore();
+
+      store.selectPlanTasks(["visual-search", "stroop"]);
+
+      expect(store.plan.items.map((item) => item.taskSlug)).toEqual(["stroop", "visual-search"]);
+      expect(store.plan.estimatedMinutes).toBe(
+        store.plan.items.reduce((total, item) => total + item.estimatedMinutes, 0),
+      );
+
+      store.completeTask("stroop");
+      expect(store.plan.status).toBe("ready");
+      store.completeTask("visual-search");
+      store.completeTask("visual-search");
+
+      expect(store.plan.status).toBe("completed");
+      expect(store.completedSessions).toBe(1);
+    });
+
+    it("rejects empty, unknown, and duplicate plan selections without changing the plan", () => {
+      const store = freshStore();
+      const before = store.plan;
+
+      expect(() => store.selectPlanTasks([])).toThrow();
+      expect(() => store.selectPlanTasks(["missing-task"])).toThrow();
+      expect(() => store.selectPlanTasks(["stroop", "stroop"])).toThrow();
+      expect(store.plan).toBe(before);
+    });
+
     it("appends a completed slug immutably without mutating the array reference", async () => {
       const store = freshStore();
       const before = store.completedTaskSlugs;
@@ -148,6 +220,61 @@ describe("useTrainingStore", () => {
   });
 
   describe("persistence on change", () => {
+    it("records a task score and retains it in local history", async () => {
+      const store = freshStore();
+      const recordTaskScore = (store as unknown as {
+        recordTaskScore: (score: {
+          taskSlug: string;
+          completedAt: string;
+          correctCount: number;
+          totalCount: number;
+          accuracy: number | null;
+          medianReactionMs: number | null;
+        }) => void;
+      }).recordTaskScore;
+
+      expect(recordTaskScore).toEqual(expect.any(Function));
+      recordTaskScore({
+        taskSlug: "visual-n-back",
+        completedAt: "2026-07-12T08:00:00.000Z",
+        correctCount: 8,
+        totalCount: 12,
+        accuracy: 0.6667,
+        medianReactionMs: 740,
+      });
+      await nextTick();
+
+      expect(store.taskScoreHistory).toEqual([
+        expect.objectContaining({
+          taskSlug: "visual-n-back",
+          correctCount: 8,
+          totalCount: 12,
+          accuracy: 0.6667,
+          medianReactionMs: 740,
+        }),
+      ]);
+      expect(loadState()?.taskScoreHistory).toEqual([
+        expect.objectContaining({ taskSlug: "visual-n-back" }),
+      ]);
+    });
+
+    it("retains at least 1000 score records for the monthly calendar", () => {
+      const store = freshStore();
+
+      for (let index = 0; index < 1001; index += 1) {
+        store.recordTaskScore({
+          taskSlug: "stroop",
+          completedAt: `2026-07-${String((index % 28) + 1).padStart(2, "0")}T08:00:00.000Z`,
+          correctCount: 1,
+          totalCount: 1,
+          accuracy: 1,
+          medianReactionMs: null,
+        });
+      }
+
+      expect(store.taskScoreHistory).toHaveLength(1000);
+    });
+
     it("writes completed tasks to localStorage", async () => {
       const store = freshStore();
       store.completeTask("stroop");

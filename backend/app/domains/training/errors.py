@@ -29,3 +29,16 @@ class TaskVersionMismatch(Exception):
         super().__init__(
             f"task {task_slug} version mismatch: expected {expected}, got {submitted}"
         )
+
+
+class TaskRunConflict(Exception):
+    """Raised when a task run already exists for a task in the session (FR-6).
+
+    A completed (or in-progress) task cannot get a second run in the same
+    session - this is the backend guard against re-scoring a finished task.
+    """
+
+    def __init__(self, session_id: str, task_slug: str) -> None:
+        self.session_id = session_id
+        self.task_slug = task_slug
+        super().__init__(f"task {task_slug} already has a run in session {session_id}")

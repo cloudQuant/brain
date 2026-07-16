@@ -1,5 +1,8 @@
+from datetime import UTC, datetime
+
 from fastapi.testclient import TestClient
 
+from app.domains.training.models import TaskRunRecord, TrialRecord
 from app.main import create_app
 
 
@@ -17,8 +20,16 @@ def _auth(client: TestClient, email: str = "guard@example.com") -> dict[str, str
     return {"Authorization": f"Bearer {response.json()['data']['access_token']}"}
 
 
-def _today_session(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:
-    plan = client.get("/api/v1/daily-plans/today", headers=headers).json()["data"]
+def _today_session(
+    client: TestClient,
+    headers: dict[str, str],
+    selected_task_slugs: list[str] | None = None,
+) -> tuple[str, str]:
+    plan = client.put(
+        "/api/v1/daily-plans/today",
+        headers=headers,
+        json={"selected_task_slugs": selected_task_slugs or ["visual-n-back"]},
+    ).json()["data"]
     session = client.post(
         "/api/v1/sessions", headers=headers, json={"daily_plan_id": plan["id"]}
     ).json()["data"]
@@ -43,6 +54,106 @@ def _add_trials(client: TestClient, headers: dict[str, str], session_id: str, ru
     ).status_code
 
 
+def _complete_task_run(
+    client: TestClient, headers: dict[str, str], session_id: str, run_id: str
+) -> None:
+    response = client.post(
+        f"/api/v1/sessions/{session_id}/task-runs/{run_id}/complete",
+        headers=headers,
+    )
+    assert response.status_code == 200
+
+
+def test_create_task_run_rejects_known_task_outside_selected_daily_plan() -> None:
+    client = TestClient(create_app())
+    headers = _auth(client, email="off-plan-run@example.com")
+    _, session_id = _today_session(client, headers, ["visual-n-back"])
+
+    response = client.post(
+        f"/api/v1/sessions/{session_id}/task-runs",
+        headers=headers,
+        json={"task_slug": "stroop", "task_version": "1.0.0"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "task_not_in_daily_plan"
+
+
+def test_complete_task_run_rejects_zero_trials() -> None:
+    client = TestClient(create_app())
+    headers = _auth(client, email="zero-trial@example.com")
+    _, session_id = _today_session(client, headers)
+    run_id = _task_run(client, headers, session_id)
+
+    response = client.post(
+        f"/api/v1/sessions/{session_id}/task-runs/{run_id}/complete",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "task_run_has_no_trials"
+
+
+def test_complete_session_rejects_empty_session() -> None:
+    client = TestClient(create_app())
+    headers = _auth(client, email="empty-session@example.com")
+    _, session_id = _today_session(client, headers)
+
+    response = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "session_has_no_task_runs"
+
+
+def test_complete_session_rejects_partially_completed_plan() -> None:
+    client = TestClient(create_app())
+    headers = _auth(client, email="partial-session@example.com")
+    _, session_id = _today_session(client, headers, ["visual-n-back", "stroop"])
+    run_id = _task_run(client, headers, session_id)
+    assert _add_trials(client, headers, session_id, run_id, [
+        {"trial_index": 1, "stimulus": {"p": 1}, "response": {"k": "match"},
+         "correct": True, "reaction_ms": 700}
+    ]) == 201
+    _complete_task_run(client, headers, session_id, run_id)
+
+    response = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "session_plan_incomplete"
+
+
+def test_complete_session_rejects_legacy_unplanned_run() -> None:
+    client = TestClient(create_app())
+    headers = _auth(client, email="legacy-off-plan@example.com")
+    plan_id, session_id = _today_session(client, headers)
+    plan = client.app.state.store.get_daily_plan_by_id(plan_id)
+    session = client.app.state.store.get_session(session_id=session_id, user_id=plan.user_id)
+    now = datetime.now(UTC)
+    session.task_runs.append(
+        TaskRunRecord(
+            id="task_run_legacy_off_plan",
+            task_slug="stroop",
+            task_version="1.0.0",
+            started_at=now,
+            completed_at=now,
+            trials=[
+                TrialRecord(
+                    trial_index=1,
+                    stimulus={"word": "red"},
+                    response={"key": "red"},
+                    correct=True,
+                    reaction_ms=700,
+                )
+            ],
+        )
+    )
+
+    response = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "session_has_unplanned_task_runs"
+
+
 def test_cannot_add_trials_to_completed_session() -> None:
     client = TestClient(create_app())
     headers = _auth(client)
@@ -51,6 +162,7 @@ def test_cannot_add_trials_to_completed_session() -> None:
     assert _add_trials(client, headers, session_id, run_id, [
         {"trial_index": 1, "stimulus": {"p": 1}, "response": {"k": "match"}, "correct": True, "reaction_ms": 700}
     ]) == 201
+    _complete_task_run(client, headers, session_id, run_id)
     complete = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
     assert complete.status_code == 200
 
@@ -68,6 +180,7 @@ def test_complete_session_is_idempotent() -> None:
     _add_trials(client, headers, session_id, run_id, [
         {"trial_index": 1, "stimulus": {"p": 1}, "response": {"k": "match"}, "correct": True, "reaction_ms": 700}
     ])
+    _complete_task_run(client, headers, session_id, run_id)
 
     first = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
     second = client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
@@ -134,6 +247,7 @@ def test_progress_summary_populates_domain_trends() -> None:
         {"trial_index": i, "stimulus": {"p": i}, "response": {"k": "match"}, "correct": True, "reaction_ms": 700}
         for i in range(1, 6)
     ])
+    _complete_task_run(client, headers, session_id, run_id)
     client.post(f"/api/v1/sessions/{session_id}/complete", headers=headers)
 
     progress = client.get("/api/v1/progress/summary", headers=headers).json()["data"]

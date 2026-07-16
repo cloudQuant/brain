@@ -8,6 +8,7 @@ export const taskRegistry: TaskMetadata[] = [
     domain: "working_memory",
     status: "stable",
     defaultMinutes: 3,
+    defaultDifficulty: 2,
     inputModes: ["keyboard", "touch"],
     accessibility: {
       largeTargets: true,
@@ -23,6 +24,7 @@ export const taskRegistry: TaskMetadata[] = [
     domain: "attention_control",
     status: "stable",
     defaultMinutes: 2,
+    defaultDifficulty: 1,
     inputModes: ["keyboard", "touch"],
     accessibility: {
       largeTargets: true,
@@ -38,6 +40,7 @@ export const taskRegistry: TaskMetadata[] = [
     domain: "attention_control",
     status: "stable",
     defaultMinutes: 2,
+    defaultDifficulty: 1,
     inputModes: ["touch", "keyboard"],
     accessibility: {
       largeTargets: true,
@@ -53,6 +56,7 @@ export const taskRegistry: TaskMetadata[] = [
     domain: "processing_speed",
     status: "stable",
     defaultMinutes: 3,
+    defaultDifficulty: 2,
     inputModes: ["keyboard", "touch"],
     accessibility: {
       largeTargets: true,
@@ -68,6 +72,7 @@ export const taskRegistry: TaskMetadata[] = [
     domain: "delayed_recall",
     status: "stable",
     defaultMinutes: 3,
+    defaultDifficulty: 3,
     inputModes: ["keyboard", "touch", "voice_optional"],
     accessibility: {
       largeTargets: true,
@@ -76,8 +81,154 @@ export const taskRegistry: TaskMetadata[] = [
     },
     description: "短词或短句延迟回忆，支持会话内 3-8 分钟后召回。",
   },
+  // Extended tasks (experimental)
+  {
+    slug: "digit-span",
+    name: "数字跨度",
+    version: "1.0.0",
+    domain: "working_memory",
+    status: "experimental",
+    defaultMinutes: 3,
+    defaultDifficulty: 2,
+    inputModes: ["keyboard", "touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+      audioOptional: true,
+    },
+    description: "记忆并按顺序/倒序输入数字序列，训练工作记忆广度。",
+  },
+  {
+    slug: "dual-task",
+    name: "双任务训练",
+    version: "1.0.0",
+    domain: "attention_control",
+    status: "experimental",
+    defaultMinutes: 5,
+    defaultDifficulty: 3,
+    inputModes: ["keyboard", "touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "同时进行记忆和反应时任务，训练多任务处理能力。",
+  },
+  {
+    slug: "word-fluency",
+    name: "词流生成",
+    version: "1.0.0",
+    domain: "language",
+    status: "experimental",
+    defaultMinutes: 3,
+    defaultDifficulty: 2,
+    inputModes: ["keyboard", "voice_optional"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "在限定时间内说出尽可能多的特定类别词汇。",
+  },
+  {
+    slug: "face-recognition",
+    name: "面孔识别",
+    version: "1.0.0",
+    domain: "visual_spatial",
+    status: "experimental",
+    defaultMinutes: 3,
+    defaultDifficulty: 2,
+    inputModes: ["touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "记住面孔并在后续测试中匹配，训练视觉记忆。",
+  },
+  {
+    slug: "precision-reaction",
+    name: "精确反应时",
+    version: "1.0.0",
+    domain: "processing_speed",
+    status: "experimental",
+    defaultMinutes: 2,
+    defaultDifficulty: 3,
+    inputModes: ["keyboard", "touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "毫秒级反应精度训练，要求精确在指定时刻按键。",
+  },
+  {
+    slug: "auditory-memory",
+    name: "听觉工作记忆",
+    version: "1.0.0",
+    domain: "working_memory",
+    status: "experimental",
+    defaultMinutes: 3,
+    defaultDifficulty: 3,
+    inputModes: ["keyboard", "touch", "audio_required"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+      audioRequired: true,
+    },
+    description: "听序列后按正确顺序重现，训练听觉工作记忆。",
+  },
+  {
+    slug: "decision-making",
+    name: "决策任务",
+    version: "1.0.0",
+    domain: "executive_function",
+    status: "experimental",
+    defaultMinutes: 4,
+    defaultDifficulty: 4,
+    inputModes: ["touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "在风险和不确定条件下做出决策，训练执行功能。",
+  },
+  {
+    slug: "mindful-breathing",
+    name: "正念呼吸",
+    version: "1.0.0",
+    domain: "wellbeing_reflection",
+    status: "experimental",
+    defaultMinutes: 5,
+    defaultDifficulty: 1,
+    inputModes: ["touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "跟随引导进行正念呼吸练习，训练专注力和放松能力。",
+  },
+  {
+    slug: "body-scan",
+    name: "身体扫描",
+    version: "1.0.0",
+    domain: "wellbeing_reflection",
+    status: "experimental",
+    defaultMinutes: 5,
+    defaultDifficulty: 1,
+    inputModes: ["touch"],
+    accessibility: {
+      largeTargets: true,
+      reducedMotionSafe: true,
+    },
+    description: "逐步关注身体各部位的感受，提升身体觉察能力。",
+  },
 ];
 
 export function taskBySlug(slug: string): TaskMetadata | undefined {
   return taskRegistry.find((task) => task.slug === slug);
+}
+
+/** Return tasks filtered by status. Useful for showing only stable or all tasks. */
+export function filterTasksByStatus(status?: "stable" | "experimental" | "retired"): TaskMetadata[] {
+  if (!status) {
+    return taskRegistry;
+  }
+  return taskRegistry.filter((task) => task.status === status);
 }

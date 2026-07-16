@@ -7,11 +7,11 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-braindaily}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-braindaily-root}
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$${MYSQL_USER} -p$${MYSQL_PASSWORD}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost --user=\"$${MYSQL_USER}\" --password=\"$${MYSQL_PASSWORD}\""]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -19,7 +19,7 @@ services:
   mongodb:
     image: mongo:8.0
     ports:
-      - "27018:27017"
+      - "127.0.0.1:27018:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -33,23 +33,64 @@ services:
       context: ./backend
     environment:
       BRAINDAILY_ENVIRONMENT: ${BRAINDAILY_ENVIRONMENT:-development}
+      BRAINDAILY_STORE_BACKEND: persistent
       BRAINDAILY_JWT_SECRET: ${BRAINDAILY_JWT_SECRET:-change-me-for-local-dev}
-      BRAINDAILY_MYSQL_URL: ${BRAINDAILY_MYSQL_URL:-mysql+pymysql://braindaily:braindaily@mysql:3306/braindaily}
-      BRAINDAILY_MONGODB_URL: ${BRAINDAILY_MONGODB_URL:-mongodb://mongodb:27017}
-      BRAINDAILY_MONGODB_DATABASE: ${BRAINDAILY_MONGODB_DATABASE:-braindaily}
+      # Docker-only variables prevent host-local URLs from .env leaking into
+      # the backend container, where 127.0.0.1 would mean the container itself.
+      MYSQL_USER: ${MYSQL_USER:-braindaily}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-braindaily}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-braindaily}
+      BRAINDAILY_DOCKER_MYSQL_URL: ${BRAINDAILY_DOCKER_MYSQL_URL:-}
+      BRAINDAILY_MONGODB_URL: ${BRAINDAILY_DOCKER_MONGODB_URL:-mongodb://mongodb:27017}
+      BRAINDAILY_MONGODB_DATABASE: ${BRAINDAILY_DOCKER_MONGODB_DATABASE:-braindaily}
+      # Browser E2E traffic is reverse-proxied as one Docker client address.
+      # Keep the production Settings default conservative; allow local Compose
+      # runs to override the ceiling for multi-user test flows.
+      BRAINDAILY_AUTH_RATE_LIMIT_MAX: ${BRAINDAILY_AUTH_RATE_LIMIT_MAX:-100}
+      BRAINDAILY_AUTH_RATE_LIMIT_WINDOW: ${BRAINDAILY_AUTH_RATE_LIMIT_WINDOW:-60}
     depends_on:
       mysql:
         condition: service_healthy
       mongodb:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     command:
-      [
-        "sh",
-        "-c",
-        "python -m alembic -c alembic.ini upgrade head && python -m scripts.seed_mysql && python -m scripts.init_mongo && uvicorn app.main:app --host 0.0.0.0 --port 8000",
-      ]
+      - python
+      - -c
+      - |
+        import os
+        import subprocess
+        from sqlalchemy.engine import URL
+
+        connection_url = os.environ.get("BRAINDAILY_DOCKER_MYSQL_URL")
+        if not connection_url:
+            connection_url = URL.create(
+                "mysql+pymysql",
+                username=os.environ["MYSQL_USER"],
+                password=os.environ["MYSQL_PASSWORD"],
+                host="mysql",
+                port=3306,
+                database=os.environ["MYSQL_DATABASE"],
+            ).render_as_string(hide_password=False)
+
+        environment = os.environ.copy()
+        environment["BRAINDAILY_MYSQL_URL"] = connection_url
+        for initialization_command in (
+            ("python", "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"),
+            ("python", "-m", "scripts.seed_mysql"),
+            ("python", "-m", "scripts.init_mongo"),
+        ):
+            subprocess.run(initialization_command, check=True, env=environment)
+
+        os.execvpe(
+            "python",
+            (
+                "python", "-m", "uvicorn", "app.main:create_app", "--factory",
+                "--host", "0.0.0.0", "--port", "8000",
+            ),
+            environment,
+        )
 
   frontend:
     build:
@@ -57,7 +98,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
 
 volumes:
   mysql-data:
